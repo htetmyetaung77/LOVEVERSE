@@ -33,7 +33,9 @@ export class ApiClient {
 
   constructor(
     private readonly baseUrl: string,
-    private readonly fetchFn: typeof fetch = fetch,
+    // Arrow wrapper: bare `fetch` loses its window binding when stored
+    // and called as this.fetchFn() ("Illegal invocation" in browsers).
+    private readonly fetchFn: typeof fetch = (input, init) => fetch(input, init),
     private readonly storage: Pick<
       Storage,
       'getItem' | 'setItem' | 'removeItem'

@@ -53,6 +53,26 @@ describe('ApiClient (mocked fetch)', () => {
     expect(storage.getItem('loveverse.refreshToken')).toBe('ref2');
   });
 
+  it('default fetchFn calls global fetch (no Illegal invocation)', async () => {
+    // Simulate browser fetch which throws when called unbound.
+    const browserFetch = vi.fn(function (this: unknown, url: string) {
+      if (this !== undefined && this !== globalThis) {
+        throw new TypeError('Illegal invocation');
+      }
+      return Promise.resolve(
+        json(200, { user: { id: 'u1', email: null, role: 'USER', emailVerified: null } }),
+      );
+    });
+    vi.stubGlobal('fetch', browserFetch);
+    try {
+      const api = new ApiClient('https://api.example', undefined, fakeStorage());
+      expect((await api.me()).id).toBe('u1');
+      expect(browserFetch).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('network failure and DOB-required surface as ApiError', async () => {
     const down = new ApiClient(
       'https://api.example',

@@ -4,6 +4,7 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
 import { randomBytes } from 'crypto';
 import { isAdult } from '@loveverse/shared';
@@ -31,7 +32,19 @@ export class AuthService {
     private readonly mailer: MailerService,
     private readonly google: GoogleAuthService,
     private readonly telegram: TelegramAuthService,
+    private readonly config: ConfigService,
   ) {}
+
+  /** ADMIN_TELEGRAM_IDS: comma-separated Telegram numeric ids promoted to ADMIN on login. */
+  private isAdminTelegramId(telegramId: number): boolean {
+    const raw =
+      this.config.get<string>('ADMIN_TELEGRAM_IDS') ?? process.env.ADMIN_TELEGRAM_IDS ?? '';
+    return raw
+      .split(',')
+      .map((v) => v.trim())
+      .filter(Boolean)
+      .includes(String(telegramId));
+  }
 
   private assertAdult(dateOfBirth?: string): Date {
     if (!dateOfBirth) throw new BadRequestException('dateOfBirth is required (18+ only)');
@@ -183,13 +196,29 @@ export class AuthService {
       where: { provider_providerUserId: { provider: 'TELEGRAM', providerUserId } },
       include: { user: true },
     });
-    if (linked) return this.finishExternalLogin(linked.user, meta);
+    if (linked) {
+      let user = linked.user;
+      if (
+        this.isAdminTelegramId(profile.id) &&
+        user.role !== 'ADMIN' &&
+        user.role !== 'SUPER_ADMIN' &&
+        !user.deletedAt &&
+        !user.isBanned
+      ) {
+        user = await this.prisma.user.update({
+          where: { id: user.id },
+          data: { role: 'ADMIN' },
+        });
+      }
+      return this.finishExternalLogin(user, meta);
+    }
     const dob = this.assertAdult(dateOfBirth);
     const displayName =
       [profile.firstName, profile.lastName].filter(Boolean).join(' ') || 'LOVEVERSE User';
     const user = await this.prisma.user.create({
       data: {
         dateOfBirth: dob,
+        ...(this.isAdminTelegramId(profile.id) ? { role: 'ADMIN' as const } : {}),
         authProviders: { create: { provider: 'TELEGRAM', providerUserId } },
         telegram: { create: { telegramId: BigInt(profile.id), username: profile.username } },
         preferences: { create: {} },

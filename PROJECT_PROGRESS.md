@@ -123,3 +123,9 @@ Updated: 2026-12-13
 - Deployment-blocking fixes only: API serves Mini App static build + SPA fallback (API routes excluded), CORS from WEBAPP_URL/CORS_ORIGINS, bot auto `setWebhook`+menu button+commands on startup when WEBAPP_URL https + webhook secret set (fire-and-forget, no secret logging).
 - Verified: `turbo run build typecheck test lint --force` → **14/14 tasks successful**, API tests 28/28 (+ Mini App 5/5 in its test task); boot smoke `/` 200 (Mini App), `/health` 200, `/docs` 200, webhook unconfigured 503. Docker build itself NOT verified (no Docker in this environment).
 - Needed from user before live staging: commit/push permission + GitHub repo, Render Blueprint creation, Neon staging DB, existing BOT_TOKEN + webhook secret + JWT_SECRET entered in Render env only (never chat), WEBAPP_URL set after first deploy.
+
+## Phase 5 — Core Dating Loop (2026-12-14)
+- DB: Profile.photos; Swipe/Match/Conversation/Message/Block/Report models; migration 20261214030000_dating_core.
+- Backend: profile/discover/swipes/matches/conversations/messages/blocks/reports + admin stats/users/ban/reports; ADMIN_TELEGRAM_IDS auto-promote.
+- MiniApp: Discover swipe cards, Matches, Chat (3s polling), Profile edit + completion, language switch, Premium placeholder (10,000/20,000 MMK, free beta), report/block.
+- Tests: API 36/36, MiniApp 13/13; build/typecheck/lint pass all packages. No fake seed users.

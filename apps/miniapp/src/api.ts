@@ -22,6 +22,218 @@ export class ApiError extends Error {
 
 const REFRESH_KEY = 'loveverse.refreshToken';
 
+// ---- Phase 5 domain types (API contract; shapes normalized defensively) ----
+
+export interface Profile {
+  id?: string;
+  displayName: string | null;
+  bio: string | null;
+  gender: string | null;
+  lookingFor: string | null;
+  interests: string[];
+  city: string | null;
+  countryCode: string | null;
+  photoUrl: string | null;
+  photos: string[];
+  /** 0-100, or null when the API does not send it (UI computes locally). */
+  completion: number | null;
+}
+
+export type ProfilePatch = Partial<
+  Pick<
+    Profile,
+    | 'displayName'
+    | 'bio'
+    | 'gender'
+    | 'lookingFor'
+    | 'interests'
+    | 'city'
+    | 'countryCode'
+    | 'photoUrl'
+    | 'photos'
+  >
+>;
+
+export interface DiscoverProfile {
+  id: string;
+  displayName: string | null;
+  age: number | null;
+  bio: string | null;
+  gender: string | null;
+  city: string | null;
+  countryCode: string | null;
+  interests: string[];
+  photoUrl: string | null;
+  photos: string[];
+}
+
+export type SwipeAction = 'PASS' | 'LIKE' | 'SUPERLIKE';
+
+export interface SwipeResult {
+  matched: boolean;
+  matchId: string | null;
+  conversationId: string | null;
+}
+
+export interface PublicUser {
+  id: string;
+  displayName: string | null;
+  photoUrl: string | null;
+}
+
+export interface Match {
+  id: string;
+  user: PublicUser;
+  conversationId: string | null;
+  createdAt: string | null;
+}
+
+export interface Conversation {
+  id: string;
+  otherUser: PublicUser;
+  lastMessage: string | null;
+  updatedAt: string | null;
+}
+
+export interface Message {
+  id: string;
+  senderId: string;
+  body: string;
+  createdAt: string | null;
+}
+
+type Raw = Record<string, unknown>;
+
+const asRecord = (v: unknown): Raw => (v && typeof v === 'object' ? (v as Raw) : {});
+const asString = (v: unknown): string | null =>
+  typeof v === 'string' && v.trim() ? v : typeof v === 'number' ? String(v) : null;
+const asStringArray = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && Boolean(x.trim())) : [];
+
+/** Accept a bare array or a wrapped {items|data|results|<key>: [...]} payload. */
+export function asArray(payload: unknown, ...keys: string[]): unknown[] {
+  if (Array.isArray(payload)) return payload;
+  const rec = asRecord(payload);
+  for (const key of [...keys, 'items', 'data', 'results']) {
+    if (Array.isArray(rec[key])) return rec[key] as unknown[];
+  }
+  return [];
+}
+
+/** Accept the object itself or a wrapped {profile|data: {...}} payload. */
+export function unwrap(payload: unknown, ...keys: string[]): Raw {
+  const rec = asRecord(payload);
+  for (const key of [...keys, 'data']) {
+    const inner = rec[key];
+    if (inner && typeof inner === 'object' && !Array.isArray(inner)) return inner as Raw;
+  }
+  return rec;
+}
+
+/** completion may arrive as 0-1 fraction or 0-100 percent. */
+export function normalizeCompletion(v: unknown): number | null {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return null;
+  const pct = v > 0 && v <= 1 ? v * 100 : v;
+  return Math.max(0, Math.min(100, Math.round(pct)));
+}
+
+export function normalizeProfile(payload: unknown): Profile {
+  const r = unwrap(payload, 'profile');
+  const photos = asStringArray(r.photos);
+  const photoUrl = asString(r.photoUrl) ?? photos[0] ?? null;
+  return {
+    id: asString(r.id) ?? asString(r.userId) ?? undefined,
+    displayName: asString(r.displayName),
+    bio: asString(r.bio),
+    gender: asString(r.gender),
+    lookingFor: asString(r.lookingFor),
+    interests: asStringArray(r.interests),
+    city: asString(r.city),
+    countryCode: asString(r.countryCode),
+    photoUrl,
+    photos: photos.length ? photos : photoUrl ? [photoUrl] : [],
+    completion: normalizeCompletion(r.completion ?? r.completionPercent ?? r.completeness),
+  };
+}
+
+export function normalizeDiscover(payload: unknown): DiscoverProfile[] {
+  return asArray(payload, 'profiles', 'candidates', 'discover')
+    .map((item) => {
+      const r = asRecord(item);
+      const photos = asStringArray(r.photos);
+      const photoUrl = asString(r.photoUrl) ?? photos[0] ?? null;
+      return {
+        id: asString(r.id) ?? asString(r.userId) ?? '',
+        displayName: asString(r.displayName),
+        age: typeof r.age === 'number' && r.age > 0 ? r.age : null,
+        bio: asString(r.bio),
+        gender: asString(r.gender),
+        city: asString(r.city),
+        countryCode: asString(r.countryCode),
+        interests: asStringArray(r.interests),
+        photoUrl,
+        photos: photos.length ? photos : photoUrl ? [photoUrl] : [],
+      };
+    })
+    .filter((p) => p.id);
+}
+
+function normalizePublicUser(v: unknown): PublicUser {
+  const r = asRecord(v);
+  const photos = asStringArray(r.photos);
+  return {
+    id: asString(r.id) ?? asString(r.userId) ?? '',
+    displayName: asString(r.displayName),
+    photoUrl: asString(r.photoUrl) ?? photos[0] ?? null,
+  };
+}
+
+export function normalizeMatches(payload: unknown): Match[] {
+  return asArray(payload, 'matches')
+    .map((item) => {
+      const r = asRecord(item);
+      return {
+        id: asString(r.id) ?? '',
+        user: normalizePublicUser(r.user ?? r.otherUser),
+        conversationId: asString(r.conversationId),
+        createdAt: asString(r.createdAt),
+      };
+    })
+    .filter((m) => m.id || m.user.id);
+}
+
+export function normalizeConversations(payload: unknown): Conversation[] {
+  return asArray(payload, 'conversations')
+    .map((item) => {
+      const r = asRecord(item);
+      const last = r.lastMessage;
+      return {
+        id: asString(r.id) ?? '',
+        otherUser: normalizePublicUser(r.otherUser ?? r.user),
+        lastMessage:
+          typeof last === 'string'
+            ? last
+            : (asString(asRecord(last).body) ?? asString(r.lastMessageBody)),
+        updatedAt: asString(r.updatedAt) ?? asString(asRecord(last).createdAt),
+      };
+    })
+    .filter((c) => c.id);
+}
+
+export function normalizeMessages(payload: unknown): Message[] {
+  return asArray(payload, 'messages')
+    .map((item) => {
+      const r = asRecord(item);
+      return {
+        id: asString(r.id) ?? '',
+        senderId: asString(r.senderId) ?? asString(asRecord(r.sender).id) ?? '',
+        body: typeof r.body === 'string' ? r.body : '',
+        createdAt: asString(r.createdAt),
+      };
+    })
+    .filter((m) => m.id && m.body);
+}
+
 /**
  * Authenticated API client for the M3 auth system.
  * Access token stays in memory; refresh token in sessionStorage
@@ -110,6 +322,85 @@ export class ApiClient {
         body: JSON.stringify({ refreshToken }),
       }).catch(() => undefined);
     }
+  }
+
+  // ---- Phase 5: profile / discover / matches / chat / safety ----
+
+  async getProfile(): Promise<Profile> {
+    return normalizeProfile(await this.request<unknown>('/profile/me'));
+  }
+
+  async updateProfile(patch: ProfilePatch): Promise<Profile> {
+    return normalizeProfile(
+      await this.request<unknown>('/profile/me', {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      }),
+    );
+  }
+
+  async discover(): Promise<DiscoverProfile[]> {
+    return normalizeDiscover(await this.request<unknown>('/discover'));
+  }
+
+  async swipe(targetId: string, action: SwipeAction): Promise<SwipeResult> {
+    const r = unwrap(
+      await this.request<unknown>('/swipes', {
+        method: 'POST',
+        body: JSON.stringify({ targetId, action }),
+      }),
+      'result',
+    );
+    const match = asRecord(r.match);
+    return {
+      matched: r.matched === true || Boolean(asString(r.matchId) ?? asString(match.id)),
+      matchId: asString(r.matchId) ?? asString(match.id),
+      conversationId:
+        asString(r.conversationId) ??
+        asString(match.conversationId) ??
+        asString(asRecord(r.conversation).id),
+    };
+  }
+
+  async matches(): Promise<Match[]> {
+    return normalizeMatches(await this.request<unknown>('/matches'));
+  }
+
+  async conversations(): Promise<Conversation[]> {
+    return normalizeConversations(await this.request<unknown>('/conversations'));
+  }
+
+  async messages(conversationId: string): Promise<Message[]> {
+    return normalizeMessages(
+      await this.request<unknown>(`/conversations/${encodeURIComponent(conversationId)}/messages`),
+    );
+  }
+
+  async sendMessage(conversationId: string, body: string): Promise<Message | null> {
+    const res = await this.request<unknown>(
+      `/conversations/${encodeURIComponent(conversationId)}/messages`,
+      { method: 'POST', body: JSON.stringify({ body }) },
+    );
+    const [message] = normalizeMessages([unwrap(res, 'message')]);
+    return message ?? null;
+  }
+
+  async block(userId: string): Promise<void> {
+    await this.request<unknown>('/blocks', {
+      method: 'POST',
+      body: JSON.stringify({ userId }),
+    });
+  }
+
+  async report(userId: string, reason: string, details?: string): Promise<void> {
+    await this.request<unknown>('/reports', {
+      method: 'POST',
+      body: JSON.stringify({
+        userId,
+        reason,
+        ...(details?.trim() ? { details: details.trim() } : {}),
+      }),
+    });
   }
 
   get hasSession(): boolean {

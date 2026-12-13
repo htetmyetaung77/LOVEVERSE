@@ -11,6 +11,7 @@ export interface EnvConfig {
   WEBAPP_URL?: string;
   CORS_ORIGINS?: string;
   GOOGLE_CLIENT_ID?: string;
+  ADMIN_TELEGRAM_IDS?: string;
   JWT_ACCESS_TTL_SECONDS: number;
   JWT_REFRESH_TTL_DAYS: number;
   TELEGRAM_AUTH_MAX_AGE_SECONDS: number;
@@ -50,6 +51,7 @@ export function validateEnv(raw: Record<string, unknown>): EnvConfig {
     WEBAPP_URL: optional('WEBAPP_URL'),
     CORS_ORIGINS: optional('CORS_ORIGINS'),
     GOOGLE_CLIENT_ID: optional('GOOGLE_CLIENT_ID'),
+    ADMIN_TELEGRAM_IDS: optional('ADMIN_TELEGRAM_IDS'),
     JWT_ACCESS_TTL_SECONDS: positiveInt('JWT_ACCESS_TTL_SECONDS', 900),
     JWT_REFRESH_TTL_DAYS: positiveInt('JWT_REFRESH_TTL_DAYS', 30),
     TELEGRAM_AUTH_MAX_AGE_SECONDS: positiveInt('TELEGRAM_AUTH_MAX_AGE_SECONDS', 86400),

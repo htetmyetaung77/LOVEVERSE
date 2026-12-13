@@ -29,7 +29,7 @@ async function bootstrap() {
     app.useStaticAssets(miniAppDist);
     const express = app.getHttpAdapter().getInstance();
     express.get(
-      /^(?!\/(health|auth|telegram|docs)(\/|$)).*/,
+      /^(?!\/(health|auth|telegram|docs|profile|discover|swipes|matches|conversations|blocks|reports|admin)(\/|$)).*/,
       (_req: unknown, res: { sendFile: (f: string) => void }) =>
         res.sendFile(join(miniAppDist, 'index.html')),
     );

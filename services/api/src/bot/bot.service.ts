@@ -1,0 +1,135 @@
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Bot } from 'grammy';
+import type { Update } from 'grammy/types';
+import { PrismaService } from '../prisma/prisma.service';
+import { createBot } from './bot.commands';
+
+export type BotMode = 'off' | 'webhook' | 'polling';
+
+const MAX_SEEN_UPDATES = 1000;
+
+/**
+ * Owns the single grammY instance for the EXISTING LOVEVERSE bot.
+ * BOT_TOKEN comes from env only and is never logged or returned.
+ * Modes (BOT_MODE): off (default when no token), webhook (default with
+ * token; updates arrive via POST /telegram/webhook), polling (dev).
+ * Duplicate update_ids are dropped to avoid double processing.
+ */
+@Injectable()
+export class BotService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(BotService.name);
+  private bot: Bot | null = null;
+  private started = false;
+  private readonly seenUpdates = new Set<number>();
+
+  constructor(
+    private readonly config: ConfigService,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  get mode(): BotMode {
+    const raw = this.config.get<string>('BOT_MODE');
+    if (raw === 'off' || raw === 'webhook' || raw === 'polling') return raw;
+    return this.config.get<string>('BOT_TOKEN') ? 'webhook' : 'off';
+  }
+
+  get isConfigured(): boolean {
+    return Boolean(this.config.get<string>('BOT_TOKEN')) && this.mode !== 'off';
+  }
+
+  /** Lazily create exactly one bot instance. */
+  getBot(): Bot | null {
+    if (this.bot) return this.bot;
+    const token = this.config.get<string>('BOT_TOKEN');
+    if (!token || this.mode === 'off') return null;
+    this.bot = createBot(token, {
+      webAppUrl: this.config.get<string>('WEBAPP_URL'),
+      findProfile: async (telegramId) => {
+        const account = await this.prisma.telegramAccount.findUnique({
+          where: { telegramId },
+          include: { user: { include: { profile: true } } },
+        });
+        if (!account || account.user.deletedAt || account.user.isBanned) return null;
+        return {
+          displayName: account.user.profile?.displayName ?? 'LOVEVERSE User',
+          role: account.user.role,
+          memberSince: account.user.createdAt,
+        };
+      },
+    });
+    return this.bot;
+  }
+
+  async onModuleInit(): Promise<void> {
+    if (!this.isConfigured) {
+      this.logger.log('Telegram bot disabled (BOT_TOKEN unset or BOT_MODE=off)');
+      return;
+    }
+    if (this.mode === 'polling') await this.startPolling();
+    else {
+      this.logger.log('Telegram bot in webhook mode');
+      void this.configureWebhook().catch((err: Error) =>
+        this.logger.error(`bot webhook setup failed: ${err.message}`),
+      );
+    }
+  }
+
+  /** Auto setWebhook + menu button + commands when WEBAPP_URL is https. */
+  async configureWebhook(): Promise<void> {
+    const bot = this.getBot();
+    const webAppUrl = this.config.get<string>('WEBAPP_URL');
+    const secret = this.config.get<string>('TELEGRAM_WEBHOOK_SECRET');
+    if (!bot || !webAppUrl?.startsWith('https://') || !secret) {
+      this.logger.log('bot webhook auto-setup skipped (WEBAPP_URL/secret unset)');
+      return;
+    }
+    const base = webAppUrl.replace(/\/+$/, '');
+    await bot.api.setWebhook(`${base}/telegram/webhook`, { secret_token: secret });
+    await bot.api.setChatMenuButton({
+      menu_button: { type: 'web_app', text: 'LOVEVERSE', web_app: { url: base } },
+    });
+    await bot.api.setMyCommands([
+      { command: 'start', description: 'Start LOVEVERSE' },
+      { command: 'help', description: 'Help' },
+      { command: 'profile', description: 'My profile' },
+    ]);
+    this.logger.log('bot webhook + menu button + commands configured');
+  }
+
+  async startPolling(): Promise<void> {
+    const bot = this.getBot();
+    if (!bot || this.started) return; // no duplicate instances
+    this.started = true;
+    // bot.start() resolves only when stopped; do not block Nest boot.
+    void bot
+      .start({ drop_pending_updates: true })
+      .catch((err: Error) => this.logger.error(`bot polling stopped: ${err.message}`));
+    this.logger.log('Telegram bot polling started');
+  }
+
+  async stop(): Promise<void> {
+    if (this.bot && this.started) await this.bot.stop().catch(() => undefined);
+    this.started = false;
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    await this.stop();
+  }
+
+  /** Process one webhook update; returns false for duplicates. */
+  async handleUpdate(update: Update): Promise<boolean> {
+    const bot = this.getBot();
+    if (!bot) return false;
+    if (typeof update.update_id === 'number') {
+      if (this.seenUpdates.has(update.update_id)) return false;
+      this.seenUpdates.add(update.update_id);
+      if (this.seenUpdates.size > MAX_SEEN_UPDATES) {
+        const oldest = this.seenUpdates.values().next().value;
+        if (oldest !== undefined) this.seenUpdates.delete(oldest);
+      }
+    }
+    await bot.handleUpdate(update);
+    return true;
+  }
+}

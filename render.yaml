@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: loveverse-staging
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: BOT_MODE
+        value: webhook
+      - key: PRISMA_ENGINES_MIRROR
+        value: https://registry.npmmirror.com/-/binary/prisma
+      # Secrets / account-specific values: entered in Render dashboard only,
+      # never in chat or git. WEBAPP_URL = https://<service>.onrender.com
+      # (set after first deploy reveals the URL, then redeploy).
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_WEBHOOK_SECRET
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: WEBAPP_URL
+        sync: false

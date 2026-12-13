@@ -1,0 +1,84 @@
+import { Bot, Context, InlineKeyboard } from 'grammy';
+import type { BotFullInfo } from 'grammy/types';
+import { t } from '@loveverse/i18n';
+import type { Locale } from '@loveverse/shared';
+
+export interface BotProfileSummary {
+  displayName: string;
+  role: string;
+  memberSince: Date;
+}
+
+export interface BotDeps {
+  /** Look up a linked LOVEVERSE account by Telegram user id. */
+  findProfile(telegramId: bigint): Promise<BotProfileSummary | null>;
+  /** HTTPS Mini App URL; button is omitted when unset/invalid. */
+  webAppUrl?: string;
+}
+
+const localeOf = (ctx: Context): Locale =>
+  ctx.from?.language_code?.startsWith('my') ? 'my' : 'en';
+
+function openAppKeyboard(webAppUrl?: string): InlineKeyboard | undefined {
+  if (!webAppUrl || !webAppUrl.startsWith('https://')) return undefined;
+  return new InlineKeyboard().webApp('💘 LOVEVERSE', webAppUrl);
+}
+
+/**
+ * Register /start, /help, /profile on a grammY bot.
+ * Replies never include private data (no email, DOB, or tokens).
+ * The bot only trusts ctx.from as delivered by Telegram itself
+ * (webhook secret / polling), never client-supplied identity fields.
+ */
+export function registerCommands(bot: Bot, deps: BotDeps): void {
+  bot.command('start', async (ctx) => {
+    const locale = localeOf(ctx);
+    await ctx.reply(t(locale, 'bot.welcome'), {
+      reply_markup: openAppKeyboard(deps.webAppUrl),
+    });
+  });
+
+  bot.command('help', async (ctx) => {
+    const locale = localeOf(ctx);
+    await ctx.reply(t(locale, 'bot.help'), {
+      reply_markup: openAppKeyboard(deps.webAppUrl),
+    });
+  });
+
+  bot.command('profile', async (ctx) => {
+    const locale = localeOf(ctx);
+    if (!ctx.from) return;
+    const profile = await deps.findProfile(BigInt(ctx.from.id)).catch(() => null);
+    if (!profile) {
+      await ctx.reply(t(locale, 'bot.profile.notLinked'), {
+        reply_markup: openAppKeyboard(deps.webAppUrl),
+      });
+      return;
+    }
+    const since = profile.memberSince.toISOString().slice(0, 10);
+    await ctx.reply(
+      [
+        `👤 ${profile.displayName}`,
+        `${t(locale, 'bot.profile.role')}: ${profile.role}`,
+        `${t(locale, 'bot.profile.memberSince')}: ${since}`,
+      ].join('\n'),
+      { reply_markup: openAppKeyboard(deps.webAppUrl) },
+    );
+  });
+
+  bot.catch((err) => {
+    // Never log update payloads or secrets; message only.
+    console.error('bot handler error:', err.message);
+  });
+}
+
+export interface CreateBotOptions {
+  botInfo?: BotFullInfo;
+}
+
+/** Create the (single) grammY bot instance for the existing bot. */
+export function createBot(token: string, deps: BotDeps, opts: CreateBotOptions = {}): Bot {
+  const bot = new Bot(token, opts.botInfo ? { botInfo: opts.botInfo } : undefined);
+  registerCommands(bot, deps);
+  return bot;
+}

@@ -21,6 +21,7 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(BotService.name);
   private bot: Bot | null = null;
   private started = false;
+  private initPromise: Promise<void> | null = null;
   private readonly seenUpdates = new Set<number>();
 
   constructor(
@@ -69,10 +70,25 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
     if (this.mode === 'polling') await this.startPolling();
     else {
       this.logger.log('Telegram bot in webhook mode');
-      void this.configureWebhook().catch((err: Error) =>
-        this.logger.error(`bot webhook setup failed: ${err.message}`),
-      );
+      // grammY requires bot.init() (getMe) before handleUpdate in webhook
+      // mode; polling's bot.start() initializes internally.
+      void this.ensureInitialized()
+        .then(() => this.configureWebhook())
+        .catch((err: Error) => this.logger.error(`bot webhook setup failed: ${err.message}`));
     }
+  }
+
+  /** Initialize grammY once (fetches bot info); safe to call concurrently. */
+  ensureInitialized(): Promise<void> {
+    const bot = this.getBot();
+    if (!bot) return Promise.resolve();
+    if (!this.initPromise) {
+      this.initPromise = bot.init().catch((err: Error) => {
+        this.initPromise = null; // allow retry on next update/startup
+        throw err;
+      });
+    }
+    return this.initPromise;
   }
 
   /** Auto setWebhook + menu button + commands when WEBAPP_URL is https. */
@@ -129,6 +145,7 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
         if (oldest !== undefined) this.seenUpdates.delete(oldest);
       }
     }
+    await this.ensureInitialized();
     await bot.handleUpdate(update);
     return true;
   }

@@ -120,6 +120,31 @@ describe('BotService lifecycle + dedupe', () => {
     expect(await svc.handleUpdate(update)).toBe(false); // duplicate dropped
     await svc.onModuleDestroy();
   });
+
+  it('webhook mode initializes bot (getMe) before handleUpdate', async () => {
+    const svc = new BotService(
+      config({
+        BOT_TOKEN: FAKE_TOKEN,
+        BOT_MODE: 'webhook',
+        WEBAPP_URL: 'https://example.com',
+        TELEGRAM_WEBHOOK_SECRET: 'test-secret_1',
+      }),
+      prisma,
+    );
+    const bot = svc.getBot()!;
+    const methods: string[] = [];
+    bot.api.config.use(async (_prev, method) => {
+      methods.push(method);
+      return { ok: true, result: method === 'getMe' ? BOT_INFO : {} } as never;
+    });
+    await svc.onModuleInit();
+    // No manual botInfo stub: handleUpdate must await bot.init() itself.
+    expect(await svc.handleUpdate(commandUpdate('start'))).toBe(true);
+    expect(methods).toContain('getMe');
+    expect(methods.indexOf('getMe')).toBeLessThan(methods.indexOf('sendMessage'));
+    expect(methods).toContain('setWebhook');
+    await svc.onModuleDestroy();
+  });
 });
 
 describe('Webhook secret validation', () => {

@@ -12,6 +12,7 @@ import { ageFromDob } from '@loveverse/shared';
 import { BetaSettingsService } from '../beta/beta-settings.service';
 import { DatingService, completionOf, publicProfile } from '../dating/dating.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { compatibilityScoresFor } from '../quiz/compatibility';
 import { nextYangonMidnight, secondsUntilYangonMidnight, yangonDateKey } from './yangon-date';
 
 /** Candidate pool scored per generation (beta scale; most recently active first). */
@@ -51,8 +52,16 @@ const normalize = (value: string) => value.trim().toLowerCase();
  *                       candidate is already inside the age preference)
  *   profile completeness up to 10 (completionOf / 10)
  *   recency             up to 7 (lastActiveAt within 1/7/30/90 days)
+ *   quiz compatibility  up to 15 (compatibilityScore / 100 * 15;
+ *                       null when either side has not completed the
+ *                       quiz — no boost, never an exclusion)
  */
-export function scoreCandidate(viewer: Viewer, candidate: Candidate, now: Date): number {
+export function scoreCandidate(
+  viewer: Viewer,
+  candidate: Candidate,
+  now: Date,
+  compatibilityScore: number | null = null,
+): number {
   const myInterests = new Set((viewer.profile?.interests ?? []).map(normalize).filter(Boolean));
   const shared = (candidate.profile?.interests ?? [])
     .map(normalize)
@@ -80,6 +89,7 @@ export function scoreCandidate(viewer: Viewer, candidate: Candidate, now: Date):
     const days = (now.getTime() - candidate.lastActiveAt.getTime()) / 86_400_000;
     score += days <= 1 ? 7 : days <= 7 ? 5 : days <= 30 ? 3 : days <= 90 ? 1 : 0;
   }
+  if (compatibilityScore !== null) score += (compatibilityScore / 100) * 15;
   return Math.round(score * 100) / 100;
 }
 
@@ -97,10 +107,10 @@ export class DailyPicksService {
     private readonly beta: BetaSettingsService,
   ) {}
 
-  private pickResponse(pick: PickWithCandidate) {
+  private pickResponse(pick: PickWithCandidate, compatibilityScore: number | null = null) {
     return {
       id: pick.id,
-      candidate: publicProfile(pick.candidate),
+      candidate: { ...publicProfile(pick.candidate), compatibilityScore },
       score: pick.score,
       action: pick.action,
       actedAt: pick.actedAt,
@@ -136,12 +146,18 @@ export class DailyPicksService {
     if (!picks.length) {
       picks = await this.generate(userId, dateKey, limit, now);
     }
+    // Live compatibility scores (picks may predate a quiz completion).
+    const scores = await compatibilityScoresFor(
+      this.prisma,
+      userId,
+      picks.map((pick) => pick.candidateId),
+    );
     return {
       dateKey,
       refreshAt: refreshAt.toISOString(),
       secondsUntilRefresh: secondsUntilYangonMidnight(now),
       limit,
-      picks: picks.map((pick) => this.pickResponse(pick)),
+      picks: picks.map((pick) => this.pickResponse(pick, scores.get(pick.candidateId) ?? null)),
     };
   }
 
@@ -192,10 +208,18 @@ export class DailyPicksService {
         orderBy: [{ lastActiveAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
         take: CANDIDATE_POOL_SIZE,
       });
+      const compatScores = await compatibilityScoresFor(
+        tx,
+        userId,
+        candidates.map((candidate) => candidate.id),
+      );
       const ranked = candidates
         // Whitespace-only names pass the SQL `not: ''` check; drop them.
         .filter((candidate) => Boolean(candidate.profile?.displayName?.trim()))
-        .map((candidate) => ({ candidate, score: scoreCandidate(me, candidate, now) }))
+        .map((candidate) => ({
+          candidate,
+          score: scoreCandidate(me, candidate, now, compatScores.get(candidate.id) ?? null),
+        }))
         .sort(
           (a, b) =>
             b.score - a.score ||
@@ -227,6 +251,8 @@ export class DailyPicksService {
    * action and current match state without swiping again.
    */
   async act(userId: string, pickId: string, action: DailyPickAction) {
+    const compatFor = async (candidateId: string) =>
+      (await compatibilityScoresFor(this.prisma, userId, [candidateId])).get(candidateId) ?? null;
     const pick = await this.prisma.dailyPick.findUnique({
       where: { id: pickId },
       include: { candidate: { include: { profile: true } } },
@@ -236,7 +262,7 @@ export class DailyPicksService {
 
     if (pick.action) {
       return {
-        pick: this.pickResponse(pick),
+        pick: this.pickResponse(pick, await compatFor(pick.candidateId)),
         alreadyActed: true,
         ...(await this.matchState(userId, pick.candidateId)),
       };
@@ -256,7 +282,7 @@ export class DailyPicksService {
         include: { candidate: { include: { profile: true } } },
       });
       return {
-        pick: this.pickResponse(current),
+        pick: this.pickResponse(current, await compatFor(current.candidateId)),
         alreadyActed: true,
         ...(await this.matchState(userId, current.candidateId)),
       };
@@ -267,7 +293,7 @@ export class DailyPicksService {
         action: SWIPE_ACTION[action],
       });
       return {
-        pick: this.pickResponse({ ...pick, action, actedAt }),
+        pick: this.pickResponse({ ...pick, action, actedAt }, await compatFor(pick.candidateId)),
         alreadyActed: false,
         matched: result.matched,
         matchId: result.matchId ?? null,

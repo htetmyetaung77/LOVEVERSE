@@ -101,6 +101,8 @@ export interface DiscoverProfile {
   interests: string[];
   photoUrl: string | null;
   photos: string[];
+  /** Quiz compatibility 0-100; null/absent until both users complete the quiz. */
+  compatibilityScore: number | null;
 }
 
 export type SwipeAction = 'PASS' | 'LIKE' | 'SUPERLIKE';
@@ -171,6 +173,11 @@ export function normalizeCompletion(v: unknown): number | null {
   if (typeof v !== 'number' || !Number.isFinite(v)) return null;
   const pct = v > 0 && v <= 1 ? v * 100 : v;
   return Math.max(0, Math.min(100, Math.round(pct)));
+}
+
+/** Compatibility score as whole percent 0-100 (accepts 0-1 ratio), else null. */
+export function normalizeCompatibilityScore(v: unknown): number | null {
+  return normalizeCompletion(v);
 }
 
 export function normalizeProfile(payload: unknown): Profile {
@@ -292,6 +299,7 @@ export function normalizeDiscover(payload: unknown): DiscoverProfile[] {
         interests: asStringArray(r.interests),
         photoUrl,
         photos: photos.length ? photos : photoUrl ? [photoUrl] : [],
+        compatibilityScore: normalizeCompatibilityScore(r.compatibilityScore),
       };
     })
     .filter((p) => p.id);
@@ -356,6 +364,7 @@ function normalizeCandidate(v: unknown): DiscoverProfile {
     interests: asStringArray(r.interests),
     photoUrl,
     photos: photos.length ? photos : photoUrl ? [photoUrl] : [],
+    compatibilityScore: normalizeCompatibilityScore(r.compatibilityScore),
   };
 }
 
@@ -363,6 +372,9 @@ export function normalizeDailyPick(v: unknown): DailyPick | null {
   const r = asRecord(v);
   // Candidate may be nested ({candidate:{...}}) or flattened onto the pick.
   const candidate = normalizeCandidate(r.candidate ?? r.profile ?? r.user ?? r);
+  if (candidate.compatibilityScore === null) {
+    candidate.compatibilityScore = normalizeCompatibilityScore(r.compatibilityScore);
+  }
   const id = asString(r.id) ?? asString(r.pickId) ?? '';
   if (!id && !candidate.id) return null;
   return {
@@ -503,6 +515,286 @@ export function normalizeDailyPicksStats(payload: unknown): DailyPicksStats {
     actionRate: actionRate === null ? null : Math.max(0, Math.min(1, actionRate)),
     matchRate: matchRate === null ? null : Math.max(0, Math.min(1, matchRate)),
     limit: pickNumber(r, ['limit', 'dailyPicksLimit', 'dailyLimit'], groups),
+  };
+}
+
+// ---- Compatibility Quiz (/quiz/*, /admin/quiz/*) ----
+
+export const QUIZ_CATEGORIES = [
+  'PERSONALITY',
+  'INTERESTS',
+  'LIFESTYLE',
+  'COMMUNICATION',
+  'RELATIONSHIP_GOALS',
+  'VALUES',
+] as const;
+export type QuizCategory = (typeof QUIZ_CATEGORIES)[number];
+export type QuizQuestionType = 'SINGLE' | 'MULTI';
+export type QuizAnswers = Record<string, string[]>;
+
+export interface QuizOption {
+  id: string;
+  labelMy: string;
+  labelEn: string;
+}
+
+export interface QuizQuestion {
+  id: string;
+  category: string;
+  textMy: string;
+  textEn: string;
+  type: QuizQuestionType;
+  options: QuizOption[];
+  sortOrder: number;
+  /** Admin list only; user questions are active by definition. */
+  isActive: boolean;
+}
+
+export interface QuizMe {
+  answers: QuizAnswers;
+  completedAt: string | null;
+  answeredCount: number;
+  totalQuestions: number;
+  progressPercent: number;
+}
+
+export type QuizCompatibility =
+  | { available: false; reason: string }
+  | {
+      available: true;
+      score: number;
+      categories: { category: string; score: number }[];
+      strengths: string[];
+      differences: string[];
+    };
+
+export interface QuizStats {
+  totalQuestions: number | null;
+  activeQuestions: number | null;
+  submissions: number | null;
+  completed: number | null;
+  /** Percent 0-100 (API ratio or percent, normalized). */
+  completionRate: number | null;
+  avgCompatibilityScore: number | null;
+}
+
+export interface AdminQuizQuestionInput {
+  category: string;
+  type: QuizQuestionType;
+  textMy: string;
+  textEn: string;
+  options: { id?: string; labelMy: string; labelEn: string }[];
+  sortOrder: number;
+  active: boolean;
+}
+
+export function normalizeQuizQuestion(v: unknown): QuizQuestion | null {
+  const r = asRecord(v);
+  const id = asString(r.id) ?? asString(r.questionId) ?? '';
+  if (!id) return null;
+  const options = (Array.isArray(r.options) ? r.options : [])
+    .map((item, index) => {
+      const o = asRecord(item);
+      const labelMy = asString(o.labelMy) ?? asString(o.textMy) ?? '';
+      const labelEn = asString(o.labelEn) ?? asString(o.textEn) ?? '';
+      return {
+        id: asString(o.id) ?? asString(o.optionId) ?? `option-${index}`,
+        labelMy: labelMy || labelEn,
+        labelEn: labelEn || labelMy,
+      };
+    })
+    .filter((o) => o.labelMy || o.labelEn);
+  const textMy = asString(r.textMy) ?? asString(r.questionMy) ?? '';
+  const textEn = asString(r.textEn) ?? asString(r.questionEn) ?? '';
+  const active = r.isActive ?? r.active ?? r.enabled;
+  return {
+    id,
+    category: (asString(r.category) ?? 'PERSONALITY').toUpperCase(),
+    textMy: textMy || textEn,
+    textEn: textEn || textMy,
+    type: String(r.type ?? 'SINGLE').toUpperCase() === 'MULTI' ? 'MULTI' : 'SINGLE',
+    options,
+    sortOrder: typeof r.sortOrder === 'number' && Number.isFinite(r.sortOrder) ? r.sortOrder : 0,
+    isActive: active === undefined ? true : active === true,
+  };
+}
+
+/** GET /quiz/questions (or admin list) -> sorted questions, id-less dropped. */
+export function normalizeQuizQuestions(payload: unknown): QuizQuestion[] {
+  return asArray(payload, 'questions')
+    .map(normalizeQuizQuestion)
+    .filter((q): q is QuizQuestion => q !== null && q.options.length > 0)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+}
+
+export function normalizeQuizAnswers(v: unknown): QuizAnswers {
+  const answers: QuizAnswers = {};
+  for (const [questionId, value] of Object.entries(asRecord(v))) {
+    const ids = (Array.isArray(value) ? value : [value])
+      .map((x) => (typeof x === 'string' || typeof x === 'number' ? String(x) : ''))
+      .filter(Boolean);
+    const unique = [...new Set(ids)];
+    if (unique.length) answers[questionId] = unique;
+  }
+  return answers;
+}
+
+/** GET /quiz/me; absent counts are derived from the answers themselves. */
+export function normalizeQuizMe(payload: unknown): QuizMe {
+  const r = unwrap(payload, 'quiz', 'me');
+  const answers = normalizeQuizAnswers(r.answers);
+  const answeredCount =
+    typeof r.answeredCount === 'number' && Number.isFinite(r.answeredCount)
+      ? Math.max(0, Math.round(r.answeredCount))
+      : Object.keys(answers).length;
+  const totalQuestions =
+    typeof r.totalQuestions === 'number' && Number.isFinite(r.totalQuestions)
+      ? Math.max(0, Math.round(r.totalQuestions))
+      : 0;
+  const progressPercent =
+    normalizeCompatibilityScore(r.progressPercent) ??
+    (totalQuestions > 0 ? Math.round((answeredCount / totalQuestions) * 100) : 0);
+  return {
+    answers,
+    completedAt: asString(r.completedAt),
+    answeredCount,
+    totalQuestions,
+    progressPercent,
+  };
+}
+
+/** GET /quiz/compatibility/:userId — unavailable never carries a score. */
+export function normalizeQuizCompatibility(payload: unknown): QuizCompatibility {
+  const r = unwrap(payload, 'compatibility');
+  if (r.available !== true) {
+    return { available: false, reason: asString(r.reason) ?? 'INCOMPLETE' };
+  }
+  const categories = (Array.isArray(r.categories) ? r.categories : [])
+    .map((item) => {
+      const c = asRecord(item);
+      const category = (asString(c.category) ?? '').toUpperCase();
+      const score = normalizeCompatibilityScore(c.score);
+      return category && score !== null ? { category, score } : null;
+    })
+    .filter((c): c is { category: string; score: number } => c !== null);
+  return {
+    available: true,
+    score: normalizeCompatibilityScore(r.score) ?? 0,
+    categories,
+    strengths: asStringArray(r.strengths).map((s) => s.toUpperCase()),
+    differences: asStringArray(r.differences).map((s) => s.toUpperCase()),
+  };
+}
+
+/** GET /admin/quiz/stats — every field optional, absent stays null. */
+export function normalizeQuizStats(payload: unknown): QuizStats {
+  const r = unwrap(payload, 'stats', 'quiz');
+  return {
+    totalQuestions: pickNumber(r, ['totalQuestions', 'questions']),
+    activeQuestions: pickNumber(r, ['activeQuestions']),
+    submissions: pickNumber(r, ['submissions', 'totalSubmissions']),
+    completed: pickNumber(r, ['completed', 'completedCount', 'completions']),
+    completionRate: normalizeCompatibilityScore(r.completionRate),
+    avgCompatibilityScore: normalizeCompatibilityScore(
+      r.avgCompatibilityScore ?? r.averageCompatibilityScore ?? r.avgScore,
+    ),
+  };
+}
+
+/** Keep only known question/option ids; SINGLE keeps its first choice. */
+export function cleanQuizAnswers(questions: QuizQuestion[], answers: QuizAnswers): QuizAnswers {
+  const cleaned: QuizAnswers = {};
+  for (const question of questions) {
+    const valid = new Set(question.options.map((o) => o.id));
+    const chosen = [...new Set(answers[question.id] ?? [])].filter((id) => valid.has(id));
+    if (chosen.length) {
+      cleaned[question.id] = question.type === 'SINGLE' ? chosen.slice(0, 1) : chosen;
+    }
+  }
+  return cleaned;
+}
+
+export function quizAnsweredCount(questions: QuizQuestion[], answers: QuizAnswers): number {
+  return questions.filter((q) => (answers[q.id]?.length ?? 0) > 0).length;
+}
+
+export function quizProgressPercent(questions: QuizQuestion[], answers: QuizAnswers): number {
+  if (!questions.length) return 0;
+  return Math.round((quizAnsweredCount(questions, answers) / questions.length) * 100);
+}
+
+export function isQuizComplete(questions: QuizQuestion[], answers: QuizAnswers): boolean {
+  return questions.length > 0 && quizAnsweredCount(questions, answers) === questions.length;
+}
+
+/** Index of the first unanswered question (resume point), or -1. */
+export function firstUnansweredQuizIndex(questions: QuizQuestion[], answers: QuizAnswers): number {
+  return questions.findIndex((q) => !(answers[q.id]?.length > 0));
+}
+
+/** SINGLE replaces the choice; MULTI toggles it. Returns a new answers map. */
+export function toggleQuizAnswer(
+  answers: QuizAnswers,
+  question: Pick<QuizQuestion, 'id' | 'type'>,
+  optionId: string,
+): QuizAnswers {
+  const current = answers[question.id] ?? [];
+  const next =
+    question.type === 'SINGLE'
+      ? [optionId]
+      : current.includes(optionId)
+        ? current.filter((id) => id !== optionId)
+        : [...current, optionId];
+  const result = { ...answers };
+  if (next.length) result[question.id] = next;
+  else delete result[question.id];
+  return result;
+}
+
+export interface AdminQuizQuestionForm {
+  category: string;
+  type: QuizQuestionType;
+  textMy: string;
+  textEn: string;
+  optionsMy: string;
+  optionsEn: string;
+  sortOrder: string;
+  isActive: boolean;
+  /** Existing option ids by line index (edit), preserved on save. */
+  optionIds?: (string | undefined)[];
+}
+
+const optionLines = (value: string): string[] =>
+  value
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+/** Admin form -> API input; options are one-per-line in both languages. */
+export function buildAdminQuizQuestionInput(
+  form: AdminQuizQuestionForm,
+): { input: AdminQuizQuestionInput } | { error: 'invalid' | 'mismatch' } {
+  const my = optionLines(form.optionsMy);
+  const en = optionLines(form.optionsEn);
+  if (!form.textMy.trim() || !form.textEn.trim() || my.length < 2 || en.length < 2) {
+    return { error: 'invalid' };
+  }
+  if (my.length !== en.length) return { error: 'mismatch' };
+  const sortOrder = Number(form.sortOrder);
+  return {
+    input: {
+      category: form.category,
+      type: form.type,
+      textMy: form.textMy.trim(),
+      textEn: form.textEn.trim(),
+      options: my.map((labelMy, i) => ({
+        ...(form.optionIds?.[i] ? { id: form.optionIds[i] } : {}),
+        labelMy,
+        labelEn: en[i],
+      })),
+      sortOrder: Number.isFinite(sortOrder) ? Math.round(sortOrder) : 0,
+      active: form.isActive,
+    },
   };
 }
 
@@ -1666,6 +1958,77 @@ export class ApiClient {
   /** Admin Daily Picks stats (GET /admin/daily-picks/stats). */
   async adminDailyPicksStats(): Promise<DailyPicksStats> {
     return normalizeDailyPicksStats(await this.request<unknown>('/admin/daily-picks/stats'));
+  }
+
+  // ---- Compatibility Quiz ----
+
+  async quizQuestions(): Promise<QuizQuestion[]> {
+    return normalizeQuizQuestions(await this.request<unknown>('/quiz/questions'));
+  }
+
+  async quizMe(): Promise<QuizMe> {
+    return normalizeQuizMe(await this.request<unknown>('/quiz/me'));
+  }
+
+  async saveQuizProgress(answers: QuizAnswers): Promise<QuizMe> {
+    return normalizeQuizMe(
+      await this.request<unknown>('/quiz/me/progress', {
+        method: 'PUT',
+        body: JSON.stringify({ answers }),
+      }),
+    );
+  }
+
+  async submitQuiz(answers: QuizAnswers): Promise<QuizMe> {
+    return normalizeQuizMe(
+      await this.request<unknown>('/quiz/me/submit', {
+        method: 'POST',
+        body: JSON.stringify({ answers }),
+      }),
+    );
+  }
+
+  async deleteQuizAnswers(): Promise<void> {
+    await this.request<unknown>('/quiz/me', { method: 'DELETE' });
+  }
+
+  async quizCompatibility(userId: string): Promise<QuizCompatibility> {
+    return normalizeQuizCompatibility(
+      await this.request<unknown>(`/quiz/compatibility/${encodeURIComponent(userId)}`),
+    );
+  }
+
+  async adminQuizQuestions(): Promise<QuizQuestion[]> {
+    return normalizeQuizQuestions(await this.request<unknown>('/admin/quiz/questions'));
+  }
+
+  async createAdminQuizQuestion(input: AdminQuizQuestionInput): Promise<QuizQuestion | null> {
+    const res = await this.request<unknown>('/admin/quiz/questions', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    return normalizeQuizQuestion(unwrap(res, 'question')) ?? normalizeQuizQuestions(res)[0] ?? null;
+  }
+
+  async updateAdminQuizQuestion(
+    id: string,
+    input: AdminQuizQuestionInput,
+  ): Promise<QuizQuestion | null> {
+    const res = await this.request<unknown>(`/admin/quiz/questions/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    });
+    return normalizeQuizQuestion(unwrap(res, 'question')) ?? normalizeQuizQuestions(res)[0] ?? null;
+  }
+
+  async deleteAdminQuizQuestion(id: string): Promise<void> {
+    await this.request<unknown>(`/admin/quiz/questions/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async adminQuizStats(): Promise<QuizStats> {
+    return normalizeQuizStats(await this.request<unknown>('/admin/quiz/stats'));
   }
 
   // ---- Stories ----

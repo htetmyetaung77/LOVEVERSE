@@ -375,6 +375,7 @@ export class AuthService {
       stories,
       storyViews,
       storyReactions,
+      quizSubmission,
     ] = await Promise.all([
       this.prisma.swipe.findMany({
         where: { swiperId: userId },
@@ -466,6 +467,11 @@ export class AuthService {
         orderBy: { createdAt: 'asc' },
         take: LIMIT + 1,
         select: { storyId: true, type: true, createdAt: true },
+      }),
+      // Own compatibility-quiz answers (only ever the caller's).
+      this.prisma.userQuizSubmission.findUnique({
+        where: { userId },
+        select: { answers: true, completedAt: true, createdAt: true, updatedAt: true },
       }),
     ]);
     const cap = <T>(rows: T[]) => rows.slice(0, LIMIT);
@@ -559,6 +565,7 @@ export class AuthService {
       })),
       storyViews: cap(storyViews),
       storyReactions: cap(storyReactions),
+      quiz: quizSubmission,
       reportsMade: cap(reports),
       blocksMade: cap(blocks),
       truncated,
@@ -627,6 +634,8 @@ export class AuthService {
       await tx.storyView.deleteMany({ where: { viewerId: userId } });
       await tx.storyReaction.deleteMany({ where: { userId } });
       await tx.story.deleteMany({ where: { userId } });
+      // Compatibility-quiz answers are personal data: remove them too.
+      await tx.userQuizSubmission.deleteMany({ where: { userId } });
       await tx.profile.deleteMany({ where: { userId } });
       await tx.preferences.deleteMany({ where: { userId } });
       await tx.privacySettings.deleteMany({ where: { userId } });

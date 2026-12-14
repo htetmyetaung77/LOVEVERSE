@@ -15,6 +15,7 @@ import { validateEnv } from './common/env.validation';
 import { HealthController } from './health/health.controller';
 import { OpsModule } from './ops/ops.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { QuizModule } from './quiz/quiz.module';
 import { StoriesModule } from './stories/stories.module';
 
 @Module({
@@ -35,6 +36,7 @@ import { StoriesModule } from './stories/stories.module';
     BetaModule,
     OpsModule,
     StoriesModule,
+    QuizModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

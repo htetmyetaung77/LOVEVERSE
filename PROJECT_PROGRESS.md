@@ -155,3 +155,9 @@ Updated: 2026-12-13
 - Bot: middleware replies only the notice (session locale, else Telegram language, else both) with remove_keyboard for all commands/messages/callbacks; match notifications to blocked users suppressed; fail-closed on check errors (env admins still pass).
 - MiniApp: maintenance screen from 503/status, 60s poll while open for non-admins; public GET /maintenance/status.
 - Tests: API 90/90 (11 suites, maintenance 7 new), MiniApp 44/44, Web 35/35; turbo build/typecheck/lint/test 18/18. Daily Picks uncommitted work preserved. No commit/deploy (parent).
+
+## Compatibility Quiz (2026-12-15, uncommitted - parent to commit/deploy)
+- Migration 20261216010000_quiz additive: quiz_questions + user_quiz_submissions; 18 seeded bilingual questions (3/category x6, idempotent startup seed).
+- APIs: GET /quiz/questions, GET/PUT-progress/POST-submit/DELETE /quiz/me, GET /quiz/compatibility/:userId (server-side score, summary only, blocked 404, incomplete no score), admin CRUD+stats+audit. Discover/DailyPicks compatibilityScore + ranking signal, non-quiz users not excluded.
+- UI: MiniApp Quiz tab + Website /quiz/, progress/save/resume/retake/delete, disclaimer, compatibility badge+breakdown sheet/modal on Discover/Daily Picks, admin question manager+stats. 93 quiz.* i18n keys MY/EN.
+- Tests: API 128/128 (14 suites), MiniApp 67/67, Web 57/57; build/typecheck/lint green.

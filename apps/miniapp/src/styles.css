@@ -1876,3 +1876,158 @@ button:disabled {
   font-size: 12px;
   font-weight: 700;
 }
+
+/* Compatibility Quiz */
+.quiz-hero {
+  align-items: center;
+  text-align: center;
+  background:
+    radial-gradient(340px 220px at 50% 0%, rgba(255, 77, 141, 0.32), transparent),
+    linear-gradient(165deg, rgba(139, 92, 246, 0.18), rgba(255, 255, 255, 0.04));
+}
+.quiz-category-chips {
+  justify-content: center;
+}
+.quiz-category-chip {
+  align-self: flex-start;
+  background: rgba(255, 77, 141, 0.18);
+  border-color: rgba(255, 77, 141, 0.5);
+  color: #ffd6e7;
+  font-weight: 700;
+}
+.quiz-question {
+  font-size: 21px;
+  line-height: 1.45;
+}
+.quiz-progress-track {
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  width: 100%;
+}
+.quiz-progress-track > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.25s ease;
+}
+.quiz-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 15px 16px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.quiz-option.selected {
+  border-color: var(--pink);
+  background: linear-gradient(135deg, rgba(255, 77, 141, 0.24), rgba(139, 92, 246, 0.24));
+  box-shadow: 0 8px 24px rgba(255, 77, 141, 0.25);
+}
+.quiz-option-mark {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+.quiz-option.selected .quiz-option-mark {
+  background: var(--accent);
+  border-color: transparent;
+  color: #fff;
+}
+.quiz-nav-row {
+  align-items: stretch;
+}
+.quiz-disclaimer {
+  text-align: center;
+  padding: 0 8px;
+}
+.quiz-cta {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  border-color: rgba(255, 77, 141, 0.5);
+  background: linear-gradient(135deg, rgba(255, 77, 141, 0.18), rgba(139, 92, 246, 0.18));
+}
+.quiz-cta-btn {
+  flex: none;
+  padding: 11px 16px;
+}
+.compat-badge {
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffd6e7;
+  background: rgba(11, 7, 20, 0.62);
+  border: 1px solid rgba(255, 77, 141, 0.65);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 22px rgba(255, 77, 141, 0.35);
+  z-index: 3;
+}
+.compat-badge-discover {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+}
+.compat-badge-pick {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+.compat-overall {
+  text-align: center;
+  font-size: 34px;
+  font-weight: 900;
+  background: var(--accent);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.compat-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.compat-chip-good {
+  background: rgba(74, 222, 128, 0.16);
+  border-color: rgba(74, 222, 128, 0.5);
+  color: #bbf7d0;
+}
+.quiz-admin-actions {
+  flex-wrap: wrap;
+}
+.quiz-admin-actions .ghost {
+  min-width: 96px;
+}
+/* Seven bottom-nav entries now (Quiz added): keep labels on one line. */
+.bottomnav button {
+  font-size: 10px;
+  padding-inline: 1px;
+}
+.bottomnav .nav-icon {
+  font-size: 18px;
+}
+@media (max-width: 380px) {
+  .quiz-cta {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+  }
+  .quiz-cta .left {
+    text-align: center;
+  }
+}

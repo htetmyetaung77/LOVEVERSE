@@ -25,6 +25,7 @@ import {
   type StoriesStats,
 } from './api';
 import { openTelegramLink } from './telegram';
+import { AdminQuizSection } from './Quiz';
 
 type Tr = (key: string) => string;
 const trOf =
@@ -1715,6 +1716,8 @@ export function AdminBetaView({
               />
             )}
           </article>
+
+          <AdminQuizSection api={api} locale={locale} notify={notify} />
 
           <article className="card stack">
             <h3>{tr('app.admin.healthTitle')}</h3>

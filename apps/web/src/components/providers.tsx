@@ -45,6 +45,7 @@ const NAV = [
   { href: '/about/', key: 'web.nav.about' },
   { href: '/features/', key: 'web.nav.features' },
   { href: '/daily-picks/', key: 'dailyPicks.nav' },
+  { href: '/quiz/', key: 'quiz.nav' },
   { href: '/profile/', key: 'web.nav.profile' },
   { href: '/safety/', key: 'web.nav.safety' },
   { href: '/faq/', key: 'web.nav.faq' },

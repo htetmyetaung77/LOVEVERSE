@@ -11,6 +11,7 @@ import {
   type PublicUser,
 } from './api';
 import { usePhotoSrc } from './photo';
+import { CompatibilityBadge, CompatibilitySheet, QuizCtaBanner } from './Quiz';
 
 const hueOf = (seed: string) =>
   [...seed].reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) % 360, 320);
@@ -40,12 +41,14 @@ function PickCard({
   pick,
   busy,
   onAction,
+  onCompatibility,
 }: {
   api: ApiClient;
   locale: Locale;
   pick: DailyPick;
   busy: boolean;
   onAction: (pick: DailyPick, action: DailyPickAction) => void;
+  onCompatibility: (pick: DailyPick) => void;
 }) {
   const tr = (key: string) => t(locale, key);
   const [broken, setBroken] = useState(false);
@@ -81,6 +84,14 @@ function PickCard({
           <span className="pick-score">
             ⭐ {tr('dailyPicks.score').replace('{score}', String(scorePercent(pick.score)))}
           </span>
+        )}
+        {c.compatibilityScore !== null && (
+          <CompatibilityBadge
+            locale={locale}
+            score={c.compatibilityScore}
+            className="compat-badge-pick"
+            onClick={() => onCompatibility(pick)}
+          />
         )}
       </div>
       <div className="pick-info">
@@ -141,6 +152,7 @@ export function DailyPicksView({
   notify,
   goProfile,
   goInvite,
+  goQuiz,
   openChat,
 }: {
   api: ApiClient;
@@ -148,6 +160,7 @@ export function DailyPicksView({
   notify: (msg: string) => void;
   goProfile: () => void;
   goInvite: () => void;
+  goQuiz: () => void;
   openChat: (conversationId: string, other: PublicUser) => void;
 }) {
   const tr = useCallback((key: string) => t(locale, key), [locale]);
@@ -157,6 +170,7 @@ export function DailyPicksView({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [deadline, setDeadline] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [compatPick, setCompatPick] = useState<DailyPick | null>(null);
   const [match, setMatch] = useState<{ pick: DailyPick; conversationId: string | null } | null>(
     null,
   );
@@ -249,6 +263,8 @@ export function DailyPicksView({
         </button>
       </div>
 
+      <QuizCtaBanner api={api} locale={locale} goQuiz={goQuiz} />
+
       {secondsLeft !== null && !loading && !error && (
         <p className="pick-countdown" role="timer">
           ⏳{' '}
@@ -337,9 +353,21 @@ export function DailyPicksView({
               pick={pick}
               busy={busyId === pick.id}
               onAction={(p, a) => void act(p, a)}
+              onCompatibility={setCompatPick}
             />
           ))}
         </>
+      )}
+
+      {compatPick && (
+        <CompatibilitySheet
+          api={api}
+          locale={locale}
+          userId={compatPick.candidate.id}
+          name={compatPick.candidate.displayName}
+          onClose={() => setCompatPick(null)}
+          goQuiz={goQuiz}
+        />
       )}
 
       {match && (

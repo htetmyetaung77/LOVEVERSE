@@ -1495,3 +1495,186 @@ button.stories-retry {
   font-size: 12px;
   font-weight: 700;
 }
+
+/* Compatibility Quiz */
+.quiz-hero {
+  text-align: center;
+  background:
+    radial-gradient(420px 260px at 50% 0%, rgba(255, 77, 141, 0.3), transparent),
+    linear-gradient(160deg, rgba(139, 92, 246, 0.16), rgba(255, 255, 255, 0.03));
+}
+.quiz-hero .cta-row {
+  justify-content: center;
+}
+.quiz-hero .quiz-progress-track {
+  max-width: 34rem;
+  margin-inline: auto;
+}
+.quiz-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  max-width: 46rem;
+}
+.quiz-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+.quiz-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 0.75rem;
+}
+.quiz-chips-center {
+  justify-content: center;
+}
+.quiz-chip {
+  padding: 0.2rem 0.75rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--border);
+  font-size: 0.85rem;
+}
+.quiz-category-chip {
+  align-self: flex-start;
+  background: rgba(255, 77, 141, 0.18);
+  border-color: rgba(255, 77, 141, 0.5);
+  color: #ffd6e7;
+  font-weight: 700;
+}
+.quiz-question {
+  margin-bottom: 0;
+  font-size: clamp(1.25rem, 3.5vw, 1.7rem);
+  line-height: 1.45;
+}
+.quiz-progress-track {
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  width: 100%;
+}
+.quiz-progress-track > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--gradient);
+  transition: width 0.25s ease;
+}
+.quiz-option {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  width: 100%;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 0.95rem 1.1rem;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--text);
+  cursor: pointer;
+}
+.quiz-option:hover {
+  border-color: rgba(255, 77, 141, 0.6);
+}
+.quiz-option.selected {
+  border-color: var(--pink);
+  background: linear-gradient(135deg, rgba(255, 77, 141, 0.24), rgba(139, 92, 246, 0.24));
+  box-shadow: 0 8px 24px rgba(255, 77, 141, 0.25);
+}
+.quiz-option-mark {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+.quiz-option.selected .quiz-option-mark {
+  background: var(--gradient);
+  border-color: transparent;
+  color: #fff;
+}
+.quiz-nav-row {
+  align-items: stretch;
+}
+.quiz-disclaimer {
+  margin-top: 1rem;
+}
+.quiz-cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-color: rgba(255, 77, 141, 0.5);
+  background: linear-gradient(135deg, rgba(255, 77, 141, 0.18), rgba(139, 92, 246, 0.18));
+  margin-bottom: 1.1rem;
+}
+.quiz-cta h3,
+.quiz-cta p {
+  margin-bottom: 0.25rem;
+}
+.compat-badge {
+  padding: 0.3rem 0.8rem;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: #ffd6e7;
+  background: rgba(11, 7, 20, 0.62);
+  border: 1px solid rgba(255, 77, 141, 0.65);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 22px rgba(255, 77, 141, 0.35);
+  cursor: pointer;
+  z-index: 3;
+}
+.compat-badge-pick {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+}
+.compat-overall {
+  text-align: center;
+  font-size: 2.1rem;
+  font-weight: 900;
+  margin-bottom: 0;
+  background: var(--gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.compat-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.compat-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.compat-chip-good {
+  background: rgba(74, 222, 128, 0.16);
+  border-color: rgba(74, 222, 128, 0.5);
+  color: #bbf7d0;
+}
+@media (max-width: 560px) {
+  .quiz-nav-row .btn {
+    flex: 1 1 40%;
+  }
+  .quiz-cta {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+  }
+}

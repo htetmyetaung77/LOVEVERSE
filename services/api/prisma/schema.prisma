@@ -107,6 +107,7 @@ model User {
   stories               Story[]
   storyViews            StoryView[]
   storyReactions        StoryReaction[]
+  quizSubmission        UserQuizSubmission?
 
   @@index([deletedAt])
   @@index([lastActiveAt])
@@ -533,4 +534,61 @@ model StoryReaction {
   @@index([storyId, createdAt])
   @@index([userId])
   @@map("story_reactions")
+}
+
+enum QuizCategory {
+  PERSONALITY
+  INTERESTS
+  LIFESTYLE
+  COMMUNICATION
+  RELATIONSHIP_GOALS
+  VALUES
+}
+
+enum QuizQuestionType {
+  SINGLE
+  MULTI
+}
+
+/// Compatibility-quiz question (admin-managed). `options` is a JSON
+/// array of { id, labelMy, labelEn }; option ids are unique within
+/// the question and are what user answers reference. Seeded with 18
+/// bilingual questions on first startup when the table is empty
+/// (see src/quiz/quiz-seed.ts); admin edits then persist. DELETE in
+/// the admin API soft-disables (active=false) so historical answers
+/// keep resolving.
+model QuizQuestion {
+  id        String           @id @default(uuid()) @db.Uuid
+  category  QuizCategory
+  textMy    String           @db.VarChar(500)
+  textEn    String           @db.VarChar(500)
+  type      QuizQuestionType @default(SINGLE)
+  options   Json
+  active    Boolean          @default(true)
+  sortOrder Int              @default(0)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  @@index([active, sortOrder])
+  @@index([category, sortOrder])
+  @@map("quiz_questions")
+}
+
+/// One compatibility-quiz submission per user. `answers` is a JSON
+/// object { questionId: [optionIds] }; partial progress is saved
+/// with completedAt=null, submit sets completedAt. Raw answers are
+/// private: only the owner (GET /quiz/me, data export) ever sees
+/// them; compatibility endpoints return aggregate scores only.
+/// Deleted on account deletion/anonymization (auth.service).
+model UserQuizSubmission {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @unique @db.Uuid
+  answers     Json      @default("{}")
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([completedAt])
+  @@map("user_quiz_submissions")
 }

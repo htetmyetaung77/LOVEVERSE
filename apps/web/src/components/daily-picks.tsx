@@ -11,6 +11,7 @@ import {
 } from '../lib/auth';
 import { usePhotoSrc } from './photo';
 import { MINI_APP_URL, useSite } from './providers';
+import { CompatibilityBadge, CompatibilityModal, QuizCtaBanner } from './quiz';
 
 function countdownLabel(t: (key: string) => string, totalSeconds: number): string {
   const { hours, minutes, seconds } = splitCountdown(totalSeconds);
@@ -33,10 +34,12 @@ function PickCard({
   pick,
   busy,
   onAction,
+  onCompatibility,
 }: {
   pick: DailyPick;
   busy: boolean;
   onAction: (pick: DailyPick, action: DailyPickAction) => void;
+  onCompatibility: (pick: DailyPick) => void;
 }) {
   const { t } = useSite();
   const [broken, setBroken] = useState(false);
@@ -63,6 +66,13 @@ function PickCard({
           <span className="pick-score">
             ⭐ {t('dailyPicks.score').replace('{score}', String(scorePercent(pick.score)))}
           </span>
+        )}
+        {c.compatibilityScore !== null && (
+          <CompatibilityBadge
+            score={c.compatibilityScore}
+            className="compat-badge-pick"
+            onClick={() => onCompatibility(pick)}
+          />
         )}
       </div>
       <div className="pick-info">
@@ -167,6 +177,7 @@ export function DailyPicksView() {
   const [deadline, setDeadline] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [toast, setToast] = useState<string | null>(null);
+  const [compatPick, setCompatPick] = useState<DailyPick | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
   // Auto-reload at most once per refresh deadline (no reload loop).
   const reloadedFor = useRef<number | null>(null);
@@ -276,6 +287,7 @@ export function DailyPicksView() {
         </div>
       ) : (
         <>
+          <QuizCtaBanner />
           {secondsLeft !== null && (
             <p className="pick-countdown" role="timer">
               ⏳{' '}
@@ -322,12 +334,21 @@ export function DailyPicksView() {
                     pick={pick}
                     busy={busyId === pick.id}
                     onAction={(p, a) => void act(p, a)}
+                    onCompatibility={setCompatPick}
                   />
                 ))}
               </div>
             </>
           )}
         </>
+      )}
+
+      {compatPick && (
+        <CompatibilityModal
+          userId={compatPick.candidate.userId}
+          name={compatPick.candidate.displayName}
+          onClose={() => setCompatPick(null)}
+        />
       )}
 
       {toast && (

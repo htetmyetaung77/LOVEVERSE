@@ -9,6 +9,7 @@ import { Gender, Prisma, Profile, ReportStatus, SwipeAction, User } from '@prism
 import { ageFromDob } from '@loveverse/shared';
 import { AUDIT_ACTIONS, AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { compatibilityScoresFor } from '../quiz/compatibility';
 import { CreateReportDto, CreateSwipeDto, UpdateProfileDto } from './dto';
 import {
   MAX_PROFILE_PHOTOS,
@@ -327,7 +328,30 @@ export class DatingService {
       orderBy: [{ lastActiveAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
       take: limit,
     });
-    return { profiles: users.map(publicProfile) };
+    // Compatibility-quiz signal: score per profile (null when either
+    // side has not completed the quiz — never an exclusion), plus a
+    // small ordering boost. Recency order is the base; a 100% match
+    // can move up ~3 places, a missing score is neutral (treated as
+    // 50) so non-quiz users are not pushed down, and when the viewer
+    // has not completed the quiz every score is null and the order
+    // is exactly the recency order.
+    const scores = await compatibilityScoresFor(
+      this.prisma,
+      userId,
+      users.map((user) => user.id),
+    );
+    const profiles = users
+      .map((user, index) => {
+        const compatibilityScore = scores.get(user.id) ?? null;
+        return {
+          profile: { ...publicProfile(user), compatibilityScore },
+          rank: -index + ((compatibilityScore ?? 50) / 100) * 3,
+          index,
+        };
+      })
+      .sort((a, b) => b.rank - a.rank || a.index - b.index)
+      .map((entry) => entry.profile);
+    return { profiles };
   }
 
   // ---- Swipes / matches --------------------------------------------------

@@ -36,12 +36,14 @@ import {
   ProfileCompletionBanner,
 } from './Growth';
 import { DailyPicksView } from './DailyPicks';
+import { CompatibilityBadge, CompatibilitySheet, QuizCtaBanner, QuizView } from './Quiz';
 import { StoriesRow } from './Stories';
 import { usePhotoSrc } from './photo';
 
 type View =
   | 'discover'
   | 'daily'
+  | 'quiz'
   | 'matches'
   | 'chat'
   | 'profile'
@@ -272,19 +274,23 @@ function SafetyModal({
 
 function DiscoverCard({
   profile,
+  locale,
   behind,
   drag,
   leaving,
   onSafety,
+  onCompatibility,
   onPointerDown,
   onPointerMove,
   onPointerUp,
 }: {
   profile: DiscoverProfile;
+  locale?: Locale;
   behind?: boolean;
   drag?: { x: number; y: number };
   leaving?: SwipeAction | null;
   onSafety?: () => void;
+  onCompatibility?: () => void;
   onPointerDown?: (e: React.PointerEvent) => void;
   onPointerMove?: (e: React.PointerEvent) => void;
   onPointerUp?: () => void;
@@ -348,6 +354,14 @@ function DiscoverCard({
           ⋯
         </button>
       )}
+      {!behind && locale && profile.compatibilityScore !== null && onCompatibility && (
+        <CompatibilityBadge
+          locale={locale}
+          score={profile.compatibilityScore}
+          className="compat-badge-discover"
+          onClick={onCompatibility}
+        />
+      )}
       {drag && !behind && Math.abs(drag.x) > 24 && (
         <span className={`swipe-stamp ${drag.x > 0 ? 'stamp-like' : 'stamp-pass'}`}>
           {drag.x > 0 ? 'LIKE' : 'PASS'}
@@ -379,12 +393,14 @@ function DiscoverView({
   notify,
   goProfile,
   goInvite,
+  goQuiz,
   openChat,
 }: {
   locale: Locale;
   notify: (msg: string) => void;
   goProfile: () => void;
   goInvite: () => void;
+  goQuiz: () => void;
   openChat: (conversationId: string, other: PublicUser) => void;
 }) {
   const tr = useCallback((key: string) => t(locale, key), [locale]);
@@ -395,6 +411,7 @@ function DiscoverView({
   const [busy, setBusy] = useState(false);
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
   const [safetyTarget, setSafetyTarget] = useState<PublicUser | null>(null);
+  const [compatTarget, setCompatTarget] = useState<DiscoverProfile | null>(null);
   const [match, setMatch] = useState<{ profile: DiscoverProfile; result: SwipeResult } | null>(
     null,
   );
@@ -462,6 +479,7 @@ function DiscoverView({
       <AnnouncementBanner api={api} locale={locale} />
       <StoriesRow api={api} locale={locale} notify={notify} goProfile={goProfile} />
       <ProfileCompletionBanner api={api} locale={locale} onEdit={goProfile} />
+      <QuizCtaBanner api={api} locale={locale} goQuiz={goQuiz} />
       <div className="view-head">
         <div>
           <h2>{tr('app.discover.title')}</h2>
@@ -540,6 +558,8 @@ function DiscoverView({
             <DiscoverCard
               key={top.id}
               profile={top}
+              locale={locale}
+              onCompatibility={() => setCompatTarget(top)}
               drag={drag ?? undefined}
               leaving={leaving}
               onSafety={() =>
@@ -590,6 +610,17 @@ function DiscoverView({
             </div>
           </div>
         </>
+      )}
+
+      {compatTarget && (
+        <CompatibilitySheet
+          api={api}
+          locale={locale}
+          userId={compatTarget.id}
+          name={compatTarget.displayName}
+          onClose={() => setCompatTarget(null)}
+          goQuiz={goQuiz}
+        />
       )}
 
       {safetyTarget && (
@@ -1902,6 +1933,7 @@ export default function App() {
   const nav: { key: Exclude<View, 'premium' | 'feedback' | 'admin'>; icon: string }[] = [
     { key: 'discover', icon: '🔥' },
     { key: 'daily', icon: '⭐' },
+    { key: 'quiz', icon: '💞' },
     { key: 'matches', icon: '💘' },
     { key: 'chat', icon: '💬' },
     { key: 'invite', icon: '🎁' },
@@ -1926,9 +1958,11 @@ export default function App() {
             notify={notify}
             goProfile={() => setView('profile')}
             goInvite={() => setView('invite')}
+            goQuiz={() => setView('quiz')}
             openChat={openChat}
           />
         )}
+        {view === 'quiz' && <QuizView api={api} locale={locale} notify={notify} />}
         {view === 'daily' && (
           <DailyPicksView
             api={api}
@@ -1936,6 +1970,7 @@ export default function App() {
             notify={notify}
             goProfile={() => setView('profile')}
             goInvite={() => setView('invite')}
+            goQuiz={() => setView('quiz')}
             openChat={openChat}
           />
         )}
@@ -2018,7 +2053,11 @@ export default function App() {
             }}
           >
             <span className="nav-icon">{item.icon}</span>
-            {item.key === 'daily' ? t(locale, 'dailyPicks.nav') : t(locale, `app.nav.${item.key}`)}
+            {item.key === 'daily'
+              ? t(locale, 'dailyPicks.nav')
+              : item.key === 'quiz'
+                ? t(locale, 'quiz.nav')
+                : t(locale, `app.nav.${item.key}`)}
           </button>
         ))}
       </nav>

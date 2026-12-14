@@ -11,6 +11,7 @@ const ROUTES = [
   'faq/',
   'contact/',
   'daily-picks/',
+  'quiz/',
   'login/',
   'register/',
 ];

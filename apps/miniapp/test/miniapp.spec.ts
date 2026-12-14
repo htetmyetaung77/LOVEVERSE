@@ -51,6 +51,19 @@ import {
   normalizeStoryViewers,
   storyMediaPath,
   storyTimeLabel,
+  QUIZ_CATEGORIES,
+  buildAdminQuizQuestionInput,
+  cleanQuizAnswers,
+  firstUnansweredQuizIndex,
+  isQuizComplete,
+  normalizeCompatibilityScore,
+  normalizeQuizCompatibility,
+  normalizeQuizMe,
+  normalizeQuizQuestions,
+  normalizeQuizStats,
+  quizAnsweredCount,
+  quizProgressPercent,
+  toggleQuizAnswer,
 } from '../src/api';
 import { countdownLabel, scorePercent } from '../src/DailyPicks';
 import {
@@ -1874,5 +1887,283 @@ describe('Stories (contract, normalizers, client, admin, i18n)', () => {
     expect(t('en', 'stories.uploading')).toContain('{percent}');
     expect(t('en', 'stories.views')).toContain('{count}');
     expect(t('my', 'stories.addStory')).not.toBe(t('en', 'stories.addStory'));
+  });
+});
+
+describe('Compatibility Quiz (contract, helpers, admin, i18n)', () => {
+  const questionsPayload = {
+    questions: [
+      {
+        id: 'q2',
+        category: 'INTERESTS',
+        textMy: 'စိတ်ဝင်စားမှု?',
+        textEn: 'Interests?',
+        type: 'MULTI',
+        options: [
+          { id: 'music', labelMy: 'ဂီတ', labelEn: 'Music' },
+          { id: 'travel', labelMy: 'ခရီး', labelEn: 'Travel' },
+        ],
+        sortOrder: 2,
+      },
+      {
+        id: 'q1',
+        category: 'PERSONALITY',
+        textMy: 'ကိုယ်ရည်ကိုယ်သွေး?',
+        textEn: 'Personality?',
+        type: 'SINGLE',
+        options: [
+          { id: 'calm', labelMy: 'အေးဆေး', labelEn: 'Calm' },
+          { id: 'bold', labelMy: 'ရဲရင့်', labelEn: 'Bold' },
+        ],
+        sortOrder: 1,
+      },
+      { category: 'VALUES', textEn: 'No id — dropped', options: [{ id: 'x', labelEn: 'X' }] },
+    ],
+  };
+
+  it('normalizes questions (sorted), me, compatibility and stats defensively', () => {
+    const questions = normalizeQuizQuestions(questionsPayload);
+    expect(questions.map((q) => q.id)).toEqual(['q1', 'q2']);
+    expect(questions[0].isActive).toBe(true);
+    expect(normalizeQuizQuestions(null)).toEqual([]);
+
+    const me = normalizeQuizMe({
+      answers: { q1: ['calm', 'calm'], q2: 'music' },
+      completedAt: null,
+      answeredCount: 2,
+      totalQuestions: 4,
+      progressPercent: 50,
+    });
+    expect(me.answers).toEqual({ q1: ['calm'], q2: ['music'] });
+    expect(me.progressPercent).toBe(50);
+    expect(normalizeQuizMe({ answers: { q1: ['calm'] } }).answeredCount).toBe(1);
+
+    expect(normalizeQuizCompatibility({ available: false, reason: 'INCOMPLETE' })).toEqual({
+      available: false,
+      reason: 'INCOMPLETE',
+    });
+    // Unavailable never invents a score, even if one sneaks into the payload.
+    expect(normalizeQuizCompatibility({ score: 99 })).toEqual({
+      available: false,
+      reason: 'INCOMPLETE',
+    });
+    const compat = normalizeQuizCompatibility({
+      available: true,
+      score: 87.6,
+      categories: [
+        { category: 'VALUES', score: 92 },
+        { category: 'INTERESTS', score: 0.7 },
+        { score: 50 },
+      ],
+      strengths: ['values'],
+      differences: ['lifestyle'],
+    });
+    expect(compat).toEqual({
+      available: true,
+      score: 88,
+      categories: [
+        { category: 'VALUES', score: 92 },
+        { category: 'INTERESTS', score: 70 },
+      ],
+      strengths: ['VALUES'],
+      differences: ['LIFESTYLE'],
+    });
+
+    expect(
+      normalizeQuizStats({
+        totalQuestions: 12,
+        activeQuestions: 10,
+        submissions: 40,
+        completed: 25,
+        completionRate: 0.625,
+        avgCompatibilityScore: 74,
+      }),
+    ).toEqual({
+      totalQuestions: 12,
+      activeQuestions: 10,
+      submissions: 40,
+      completed: 25,
+      completionRate: 63,
+      avgCompatibilityScore: 74,
+    });
+    expect(normalizeQuizStats({}).totalQuestions).toBeNull();
+    expect(normalizeCompatibilityScore(null)).toBeNull();
+    expect(normalizeCompatibilityScore(0)).toBe(0);
+  });
+
+  it('answer helpers: toggle single/multi, clean, progress, resume, complete', () => {
+    const questions = normalizeQuizQuestions(questionsPayload);
+    let answers = toggleQuizAnswer({}, questions[0], 'calm');
+    answers = toggleQuizAnswer(answers, questions[0], 'bold');
+    expect(answers).toEqual({ q1: ['bold'] }); // SINGLE replaces
+    answers = toggleQuizAnswer(answers, questions[1], 'music');
+    answers = toggleQuizAnswer(answers, questions[1], 'travel');
+    answers = toggleQuizAnswer(answers, questions[1], 'music');
+    expect(answers.q2).toEqual(['travel']); // MULTI toggles off
+    expect(quizAnsweredCount(questions, answers)).toBe(2);
+    expect(quizProgressPercent(questions, answers)).toBe(100);
+    expect(isQuizComplete(questions, answers)).toBe(true);
+    expect(firstUnansweredQuizIndex(questions, { q1: ['calm'] })).toBe(1);
+    expect(firstUnansweredQuizIndex(questions, answers)).toBe(-1);
+    expect(quizProgressPercent([], {})).toBe(0);
+    expect(isQuizComplete([], {})).toBe(false);
+    expect(
+      cleanQuizAnswers(questions, {
+        q1: ['calm', 'bold', 'nope'],
+        q2: ['music', 'music'],
+        zz: ['x'],
+      }),
+    ).toEqual({ q1: ['calm'], q2: ['music'] });
+  });
+
+  it('discover + daily-pick profiles carry compatibilityScore (null when absent)', () => {
+    expect(normalizeDiscover([{ id: 'u2', compatibilityScore: 87 }])[0].compatibilityScore).toBe(
+      87,
+    );
+    expect(normalizeDiscover([{ id: 'u2' }])[0].compatibilityScore).toBeNull();
+    const picks = normalizeDailyPicks({
+      picks: [
+        { id: 'p1', candidate: { userId: 'u2', compatibilityScore: 0.91 } },
+        { id: 'p2', candidate: { userId: 'u3' }, compatibilityScore: 66 },
+        { id: 'p3', candidate: { userId: 'u4' } },
+      ],
+    });
+    expect(picks.picks.map((p) => p.candidate.compatibilityScore)).toEqual([91, 66, null]);
+  });
+
+  it('admin question form builder validates lines and preserves option ids', () => {
+    const base = {
+      category: 'VALUES',
+      type: 'SINGLE' as const,
+      textMy: 'မေးခွန်း',
+      textEn: 'Question',
+      optionsMy: 'တစ်ခု\nနှစ်ခု',
+      optionsEn: 'One\nTwo',
+      sortOrder: '3',
+      isActive: true,
+      optionIds: ['o1', undefined],
+    };
+    expect(buildAdminQuizQuestionInput(base)).toEqual({
+      input: {
+        category: 'VALUES',
+        type: 'SINGLE',
+        textMy: 'မေးခွန်း',
+        textEn: 'Question',
+        options: [
+          { id: 'o1', labelMy: 'တစ်ခု', labelEn: 'One' },
+          { labelMy: 'နှစ်ခု', labelEn: 'Two' },
+        ],
+        sortOrder: 3,
+        active: true,
+      },
+    });
+    expect(buildAdminQuizQuestionInput({ ...base, optionsEn: 'One' })).toEqual({
+      error: 'invalid',
+    });
+    expect(buildAdminQuizQuestionInput({ ...base, optionsEn: 'One\nTwo\nThree' })).toEqual({
+      error: 'mismatch',
+    });
+    expect(buildAdminQuizQuestionInput({ ...base, textEn: ' ' })).toEqual({ error: 'invalid' });
+  });
+
+  it('quiz + admin endpoints hit contract paths, methods and bodies', async () => {
+    const calls: { url: string; method: string; body: unknown }[] = [];
+    const fetchFn = vi.fn(async (url: string, init: RequestInit = {}) => {
+      calls.push({
+        url,
+        method: init.method ?? 'GET',
+        body: init.body ? JSON.parse(init.body as string) : undefined,
+      });
+      if (url.endsWith('/quiz/questions') && !url.includes('/admin/'))
+        return json(200, questionsPayload);
+      if (url.endsWith('/quiz/me')) {
+        return json(200, {
+          answers: { q1: ['calm'] },
+          completedAt: null,
+          answeredCount: 1,
+          totalQuestions: 2,
+          progressPercent: 50,
+        });
+      }
+      if (url.includes('/quiz/compatibility/')) {
+        return json(200, {
+          available: true,
+          score: 80,
+          categories: [],
+          strengths: [],
+          differences: [],
+        });
+      }
+      if (url.endsWith('/admin/quiz/stats')) return json(200, { totalQuestions: 2 });
+      if (url.includes('/admin/quiz/questions')) {
+        return (init.method ?? 'GET') === 'GET'
+          ? json(200, {
+              questions: [{ ...questionsPayload.questions[1], isActive: false }],
+            })
+          : json(200, { question: { ...questionsPayload.questions[1], isActive: false } });
+      }
+      return json(200, { answers: {}, completedAt: '2026-12-15T00:00:00Z' });
+    });
+    const api = new ApiClient('https://api.example', fetchFn as never, fakeStorage());
+    expect((await api.quizQuestions()).map((q) => q.id)).toEqual(['q1', 'q2']);
+    expect((await api.quizMe()).progressPercent).toBe(50);
+    await api.saveQuizProgress({ q1: ['calm'] });
+    await api.submitQuiz({ q1: ['calm'], q2: ['music'] });
+    await api.deleteQuizAnswers();
+    const compat = await api.quizCompatibility('u 2');
+    expect(compat.available && compat.score).toBe(80);
+    expect((await api.adminQuizQuestions())[0].isActive).toBe(false);
+    const input = {
+      category: 'VALUES',
+      type: 'SINGLE' as const,
+      textMy: 'မေး',
+      textEn: 'Q',
+      options: [
+        { labelMy: 'က', labelEn: 'A' },
+        { labelMy: 'ခ', labelEn: 'B' },
+      ],
+      sortOrder: 1,
+      active: true,
+    };
+    await api.createAdminQuizQuestion(input);
+    await api.updateAdminQuizQuestion('q1', { ...input, active: false });
+    await api.deleteAdminQuizQuestion('q1');
+    expect((await api.adminQuizStats()).totalQuestions).toBe(2);
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      'GET https://api.example/quiz/questions',
+      'GET https://api.example/quiz/me',
+      'PUT https://api.example/quiz/me/progress',
+      'POST https://api.example/quiz/me/submit',
+      'DELETE https://api.example/quiz/me',
+      'GET https://api.example/quiz/compatibility/u%202',
+      'GET https://api.example/admin/quiz/questions',
+      'POST https://api.example/admin/quiz/questions',
+      'PUT https://api.example/admin/quiz/questions/q1',
+      'DELETE https://api.example/admin/quiz/questions/q1',
+      'GET https://api.example/admin/quiz/stats',
+    ]);
+    expect(calls[2].body).toEqual({ answers: { q1: ['calm'] } });
+    expect(calls[3].body).toEqual({ answers: { q1: ['calm'], q2: ['music'] } });
+    expect(calls[8].body).toMatchObject({ active: false, category: 'VALUES' });
+  });
+
+  it('quiz.* strings exist in Myanmar and English with key parity', () => {
+    const keys = (locale: 'en' | 'my') =>
+      Object.keys(catalogs[locale])
+        .filter((k) => k.startsWith('quiz.'))
+        .sort();
+    expect(keys('en').length).toBeGreaterThanOrEqual(90);
+    expect(keys('my')).toEqual(keys('en'));
+    for (const key of keys('en')) {
+      expect(t('en', key).trim(), key).not.toBe('');
+      expect(t('my', key).trim(), key).not.toBe('');
+    }
+    for (const category of QUIZ_CATEGORIES) {
+      expect(t('my', `quiz.category.${category}`)).not.toBe(t('en', `quiz.category.${category}`));
+    }
+    expect(t('en', 'quiz.disclaimer')).toContain('not a guarantee');
+    expect(t('my', 'quiz.title')).not.toBe(t('en', 'quiz.title'));
+    expect(t('en', 'quiz.compatibility.badge')).toContain('{score}');
+    expect(t('en', 'quiz.questionOf')).toContain('{current}');
   });
 });

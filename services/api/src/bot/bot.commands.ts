@@ -2,6 +2,10 @@ import { Bot, Context, InlineKeyboard, Keyboard } from 'grammy';
 import type { BotFullInfo } from 'grammy/types';
 import { t } from '@loveverse/i18n';
 import type { Locale } from '@loveverse/shared';
+import {
+  DEFAULT_MAINTENANCE_MESSAGE_EN,
+  DEFAULT_MAINTENANCE_MESSAGE_MY,
+} from '../beta/beta-settings.service';
 import { normalizeBotUrls } from './bot-urls';
 import { BotFlowService, isAdultAge, parseAge, type BotStep } from './bot-flow.service';
 
@@ -17,6 +21,11 @@ export interface BotDeps {
   recordReferralClick?(code: string): Promise<void>;
   /** Conversational dating flow; when absent, legacy replies only. */
   flow?: BotFlowService;
+  /**
+   * Maintenance gate override (legacy no-flow bots): return the
+   * notice text to block this update, or null to let it through.
+   */
+  checkMaintenance?(telegramId: bigint, languageCode?: string): Promise<string | null>;
 }
 
 const localeOf = (ctx: Context): Locale =>
@@ -65,6 +74,28 @@ export const REGISTRATION_CLOSED_MESSAGE =
 
 export function registerCommands(bot: Bot, deps: BotDeps): void {
   const flow = deps.flow;
+
+  // Maintenance mode (backend-enforced): when ON, non-admin users
+  // get only the bilingual notice — no menu, commands, callbacks or
+  // Mini App buttons. Admins (env id / ADMIN role) pass through.
+  bot.use(async (ctx, next) => {
+    if (!ctx.from) return next();
+    const telegramId = BigInt(ctx.from.id);
+    // Fail closed: if the maintenance check itself errors, show the
+    // default notice instead of leaking normal features (env admins
+    // are checked first inside maintenanceNotice and still pass).
+    const fallback = `${DEFAULT_MAINTENANCE_MESSAGE_MY}\n\n${DEFAULT_MAINTENANCE_MESSAGE_EN}`;
+    const notice = flow
+      ? await flow.maintenanceNotice(telegramId, ctx.from.language_code).catch(() => fallback)
+      : deps.checkMaintenance
+        ? await deps.checkMaintenance(telegramId, ctx.from.language_code).catch(() => fallback)
+        : null;
+    if (!notice) return next();
+    if (ctx.callbackQuery) {
+      await ctx.answerCallbackQuery().catch(() => undefined);
+    }
+    await ctx.reply(notice, { reply_markup: { remove_keyboard: true } }).catch(() => undefined);
+  });
 
   const mainKeyboard = (locale: Locale) =>
     new Keyboard()
@@ -387,7 +418,11 @@ export function registerCommands(bot: Bot, deps: BotDeps): void {
             await ctx.reply(fill(t(locale, 'bot.match'), result.targetName), {
               reply_markup: openAppKeyboard(deps.webAppUrl),
             });
-            if (result.targetTelegramId) {
+            const targetNotice =
+              result.targetTelegramId && flow
+                ? await flow.maintenanceNotice(BigInt(result.targetTelegramId)).catch(() => null)
+                : null;
+            if (result.targetTelegramId && !targetNotice) {
               await ctx.api
                 .sendMessage(
                   result.targetTelegramId,

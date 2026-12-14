@@ -107,6 +107,27 @@ export class BotFlowService {
     return session.locale === 'my' ? 'my' : 'en';
   }
 
+  /**
+   * Maintenance gate for bot updates. Returns the notice text to
+   * reply when maintenance is ON and this Telegram user is not an
+   * admin (env id or linked ADMIN/SUPER_ADMIN account); null when
+   * the update may proceed. Language: saved bot-session locale,
+   * else Telegram language_code, else both languages together.
+   */
+  async maintenanceNotice(telegramId: bigint, languageCode?: string): Promise<string | null> {
+    if (this.beta.isAdminTelegramId(telegramId)) return null;
+    const status = await this.beta.maintenanceStatus();
+    if (!status.maintenanceMode) return null;
+    if (await this.beta.isMaintenanceBypassTelegram(telegramId)) return null;
+    const existing = await this.prisma.botSession.findUnique({ where: { telegramId } });
+    if (existing) {
+      return this.localeOf(existing) === 'my' ? status.messageMy : status.messageEn;
+    }
+    if (languageCode?.startsWith('my')) return status.messageMy;
+    if (languageCode?.startsWith('en')) return status.messageEn;
+    return `${status.messageMy}\n\n${status.messageEn}`;
+  }
+
   /** Linked LOVEVERSE account for a Telegram user, or null. */
   async account(telegramId: bigint) {
     const link = await this.prisma.telegramAccount.findUnique({

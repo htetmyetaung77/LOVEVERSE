@@ -344,6 +344,15 @@ export const catalogs: Record<Locale, Record<string, string>> = {
     'app.admin.registrationOpen': 'Registration open',
     'app.admin.registrationOpenBody':
       'When off, no new accounts can be created. Existing users can still sign in.',
+    'app.admin.maintenance': 'Maintenance mode',
+    'app.admin.maintenanceBody':
+      'When on, non-admin users see only the maintenance notice in the bot and app. Admins can still sign in and manage everything.',
+    'app.admin.maintenanceMessageMy': 'Maintenance message (Myanmar)',
+    'app.admin.maintenanceMessageEn': 'Maintenance message (English)',
+    'app.admin.maintenanceInvalid': 'Maintenance messages cannot be empty.',
+    'app.maintenance.title': 'Under maintenance',
+    'app.maintenance.body':
+      'LOVEVERSE is temporarily under maintenance. Please check back soon. Thank you for your patience! ❤️',
     'app.admin.sectionUnavailable':
       'This section is not available yet. It will appear here once the server supports it.',
     'app.admin.moderationTitle': 'Moderation queue',
@@ -606,6 +615,75 @@ export const catalogs: Record<Locale, Record<string, string>> = {
     'web.register.submit': 'Create account',
     'web.register.haveAccount': 'Already have an account?',
     'web.register.loginLink': 'Log in',
+    'dailyPicks.nav': 'Daily',
+    'dailyPicks.title': 'Daily Picks',
+    'dailyPicks.subtitle': 'A small hand-picked set for you, refreshed every day',
+    'dailyPicks.countdown': 'New picks in {time}',
+    'dailyPicks.refreshIn': '{hours}h {minutes}m',
+    'dailyPicks.refreshInMinutes': '{minutes}m {seconds}s',
+    'dailyPicks.refreshSoon': 'New picks are almost here — refreshing…',
+    'dailyPicks.remaining': '{remaining} of {total} picks left today',
+    'dailyPicks.score': '{score}% match',
+    'dailyPicks.like': 'Like',
+    'dailyPicks.superLike': 'Super Like',
+    'dailyPicks.pass': 'Pass',
+    'dailyPicks.actedLike': '♥ You liked them',
+    'dailyPicks.actedSuperLike': '⭐ Super Like sent',
+    'dailyPicks.actedPass': 'You passed on this pick',
+    'dailyPicks.doneTitle': "You're done for today 🎉",
+    'dailyPicks.doneBody':
+      'You have reviewed all of today’s picks. Come back after the refresh for a fresh set.',
+    'dailyPicks.emptyTitle': 'No picks for you today yet',
+    'dailyPicks.emptyBody':
+      'We could not find good matches for today. A complete profile helps us pick better, and inviting friends grows the pool of people to meet.',
+    'dailyPicks.completeProfile': 'Complete my profile',
+    'dailyPicks.completeProfileBody':
+      'Add a photo, bio, city and interests so we can choose better picks for you — and so you appear in other people’s picks too.',
+    'dailyPicks.inviteFriends': 'Invite friends',
+    'dailyPicks.inviteFriendsBody':
+      'More members means better daily picks for everyone. Invite friends (18+) to join LOVEVERSE.',
+    'dailyPicks.matchTitle': "It's a match!",
+    'dailyPicks.matchBody': 'You and {name} liked each other. Say hello and start chatting.',
+    'dailyPicks.matchToast': "🎉 It's a match with {name}!",
+    'dailyPicks.sendMessage': 'Send a message',
+    'dailyPicks.loadFailed': 'Could not load your daily picks. Please try again.',
+    'dailyPicks.actionFailed': 'That did not work. Please try again.',
+    'dailyPicks.loginTitle': 'Log in to see your Daily Picks',
+    'dailyPicks.loginBody':
+      'Every day LOVEVERSE picks a small set of people who look like a great fit for you. Log in to see today’s picks, like the ones who catch your eye, and match when the feeling is mutual.',
+    'dailyPicks.loginCta': 'Log in',
+    'dailyPicks.registerCta': 'Create free account',
+    'dailyPicks.how1.title': 'Picked for you daily',
+    'dailyPicks.how1.body':
+      'Instead of endless swiping, you get a small curated set each day, chosen from your profile, city and interests.',
+    'dailyPicks.how2.title': 'Like, Super Like or Pass',
+    'dailyPicks.how2.body':
+      'Tap Like if you are interested, Super Like to really stand out, or Pass to skip. Your choices are private.',
+    'dailyPicks.how3.title': 'Match and chat',
+    'dailyPicks.how3.body':
+      'If they like you back, it is a match and you can start a one-to-one chat right away.',
+    'dailyPicks.metaTitle': 'Daily Picks — LOVEVERSE',
+    'dailyPicks.metaDescription':
+      'Your LOVEVERSE Daily Picks: a small hand-picked set of people refreshed every day. Log in to like, super like or pass, and match when it is mutual. 18+ only.',
+    'dailyPicks.admin.title': 'Daily Picks',
+    'dailyPicks.admin.unavailable':
+      'Daily Picks stats are not available yet. They will appear here once the server supports them.',
+    'dailyPicks.admin.generatedToday': 'Picks generated today',
+    'dailyPicks.admin.totalPicks': 'Total picks',
+    'dailyPicks.admin.usersWithPicks': 'Users with picks today',
+    'dailyPicks.admin.acted': 'Picks acted on',
+    'dailyPicks.admin.likes': 'Daily-pick likes',
+    'dailyPicks.admin.superLikes': 'Daily-pick Super Likes',
+    'dailyPicks.admin.passes': 'Daily-pick passes',
+    'dailyPicks.admin.matches': 'Daily-pick matches',
+    'dailyPicks.admin.actionRate': 'Pick action rate',
+    'dailyPicks.admin.matchRate': 'Liked picks that matched',
+    'dailyPicks.admin.limit': 'Daily picks per user',
+    'dailyPicks.admin.limitHint':
+      'How many Daily Picks each user gets per day (1-20). Leave blank to keep the current server default.',
+    'dailyPicks.admin.limitPlaceholder': 'Server default',
+    'dailyPicks.admin.limitInvalid':
+      'Daily picks per user must be a whole number between 1 and 20.',
   },
   my: {
     'auth.underage': 'LOVEVERSE ကို အသက် ၁၈ နှစ်ပြည့်မှသာ သုံးနိုင်ပါသည်။',
@@ -943,6 +1021,15 @@ export const catalogs: Record<Locale, Record<string, string>> = {
     'app.admin.trendEmpty': 'မှတ်ပုံတင် trend အချက်အလက် မရှိသေးပါ။',
     'app.admin.registrationOpen': 'မှတ်ပုံတင်ခြင်း ဖွင့်ထားသည်',
     'app.admin.registrationOpenBody': 'ပိတ်ထားရင် အကောင့်အသစ် ဖွင့်လို့ မရပါ။ အကောင့်ရှိပြီးသားသူတွေ ဆက်ဝင်လို့ ရပါတယ်။',
+    'app.admin.maintenance': 'Maintenance mode (ပြုပြင်ထိန်းသိမ်းမှု)',
+    'app.admin.maintenanceBody':
+      'ဖွင့်ထားရင် Admin မဟုတ်တဲ့ အသုံးပြုသူတွေက Bot နဲ့ App မှာ အသိပေးစာပဲ မြင်ရပါမယ်။ Admin တွေကတော့ ပုံမှန်ဝင်ပြီး စီမံနိုင်ပါတယ်။',
+    'app.admin.maintenanceMessageMy': 'အသိပေးစာ (မြန်မာ)',
+    'app.admin.maintenanceMessageEn': 'အသိပေးစာ (English)',
+    'app.admin.maintenanceInvalid': 'အသိပေးစာများ ဗလာထားလို့ မရပါ။',
+    'app.maintenance.title': 'ပြုပြင်ထိန်းသိမ်းနေပါသည်',
+    'app.maintenance.body':
+      'LOVEVERSE Bot ကို လက်ရှိ ပြုပြင်ထိန်းသိမ်းနေပါသည်။ ခဏစောင့်ပေးပါနော်။ ကျေးဇူးတင်ပါတယ်! ❤️',
     'app.admin.sectionUnavailable': 'ဒီအပိုင်း မရသေးပါ။ Server က ထောက်ပံ့လာရင် ဒီမှာ ပေါ်လာပါမယ်။',
     'app.admin.moderationTitle': 'စစ်ဆေးရန် တိုင်ကြားချက်များ',
     'app.admin.moderationEmpty': 'စောင့်ဆိုင်းနေတဲ့ တိုင်ကြားချက် မရှိပါ။ 🎉',
@@ -1200,6 +1287,74 @@ export const catalogs: Record<Locale, Record<string, string>> = {
     'web.register.submit': 'အကောင့်ဖွင့်ရန်',
     'web.register.haveAccount': 'အကောင့် ရှိပြီးသားလား?',
     'web.register.loginLink': 'အကောင့်ဝင်ပါ',
+    'dailyPicks.nav': 'နေ့စဉ်',
+    'dailyPicks.title': 'နေ့စဉ် ရွေးချယ်မှုများ',
+    'dailyPicks.subtitle': 'သင့်အတွက် အထူးရွေးထားသော အနည်းငယ်ကို နေ့တိုင်း အသစ်လဲပေးပါတယ်',
+    'dailyPicks.countdown': 'ရွေးချယ်မှုအသစ်များ {time} အတွင်း ရပါမယ်',
+    'dailyPicks.refreshIn': '{hours} နာရီ {minutes} မိနစ်',
+    'dailyPicks.refreshInMinutes': '{minutes} မိနစ် {seconds} စက္ကန့်',
+    'dailyPicks.refreshSoon': 'ရွေးချယ်မှုအသစ်များ မကြာခင် ရပါတော့မယ် — ပြန်ဖွင့်နေပါတယ်…',
+    'dailyPicks.remaining': 'ဒီနေ့ ရွေးချယ်မှု {total} ခုအနက် {remaining} ခု ကျန်ပါသေးတယ်',
+    'dailyPicks.score': '{score}% ကိုက်ညီမှု',
+    'dailyPicks.like': 'ကြိုက်တယ်',
+    'dailyPicks.superLike': 'Super Like',
+    'dailyPicks.pass': 'ကျော်ရန်',
+    'dailyPicks.actedLike': '♥ သင် ကြိုက်ခဲ့ပါတယ်',
+    'dailyPicks.actedSuperLike': '⭐ Super Like ပို့ပြီးပါပြီ',
+    'dailyPicks.actedPass': 'ဒီရွေးချယ်မှုကို ကျော်ခဲ့ပါတယ်',
+    'dailyPicks.doneTitle': 'ဒီနေ့အတွက် ပြီးပါပြီ 🎉',
+    'dailyPicks.doneBody': 'ဒီနေ့ရွေးချယ်မှုအားလုံးကို ကြည့်ပြီးပါပြီ။ အသစ်လဲပြီးချိန်မှာ အသစ်တွေ ကြည့်ဖို့ ပြန်လာခဲ့ပါ။',
+    'dailyPicks.emptyTitle': 'ဒီနေ့အတွက် ရွေးချယ်မှု မရှိသေးပါ',
+    'dailyPicks.emptyBody':
+      'ဒီနေ့အတွက် ကိုက်ညီတဲ့သူတွေ မတွေ့သေးပါ။ Profile ပြည့်စုံရင် ပိုကောင်းအောင် ရွေးပေးနိုင်ပြီး သူငယ်ချင်းတွေကို ဖိတ်ရင် တွေ့ဆုံနိုင်တဲ့သူ ပိုများလာပါမယ်။',
+    'dailyPicks.completeProfile': 'Profile ပြည့်စုံအောင် ဖြည့်ရန်',
+    'dailyPicks.completeProfileBody':
+      'ဓာတ်ပုံ၊ ကိုယ့်အကြောင်း၊ မြို့နဲ့ စိတ်ဝင်စားမှုတွေ ထည့်ပါ၊ ဒါမှ သင့်အတွက် ပိုကောင်းတဲ့ ရွေးချယ်မှုတွေ ရွေးပေးနိုင်ပြီး သူများရဲ့ ရွေးချယ်မှုမှာလည်း သင် ပေါ်လာပါမယ်။',
+    'dailyPicks.inviteFriends': 'သူငယ်ချင်းများကို ဖိတ်ရန်',
+    'dailyPicks.inviteFriendsBody':
+      'အသင်းဝင် ပိုများရင် လူတိုင်းအတွက် နေ့စဉ်ရွေးချယ်မှု ပိုကောင်းလာပါမယ်။ သူငယ်ချင်းများ (၁၈+) ကို LOVEVERSE သို့ ဖိတ်ပါ။',
+    'dailyPicks.matchTitle': 'Match ဖြစ်သွားပါပြီ!',
+    'dailyPicks.matchBody': 'သင်နဲ့ {name} အပြန်အလှန် ကြိုက်ကြပါတယ်။ နှုတ်ဆက်ပြီး စကားစပြောလိုက်ပါ။',
+    'dailyPicks.matchToast': '🎉 {name} နဲ့ Match ဖြစ်ပြီ!',
+    'dailyPicks.sendMessage': 'စာပို့ရန်',
+    'dailyPicks.loadFailed': 'နေ့စဉ်ရွေးချယ်မှုများ ဖွင့်လို့မရပါ။ ပြန်ကြိုးစားပေးပါ။',
+    'dailyPicks.actionFailed': 'မအောင်မြင်ပါ။ ပြန်ကြိုးစားပေးပါ။',
+    'dailyPicks.loginTitle': 'နေ့စဉ်ရွေးချယ်မှုများ ကြည့်ဖို့ အကောင့်ဝင်ပါ',
+    'dailyPicks.loginBody':
+      'LOVEVERSE က နေ့တိုင်း သင်နဲ့ ကိုက်ညီမယ့်သူအနည်းငယ်ကို ရွေးပေးပါတယ်။ ဒီနေ့ရွေးချယ်မှုများ ကြည့်ဖို့၊ စိတ်ဝင်စားသူကို ကြိုက်ဖို့နဲ့ အပြန်အလှန် ကြိုက်ရင် Match ဖြစ်ဖို့ အကောင့်ဝင်ပါ။',
+    'dailyPicks.loginCta': 'အကောင့်ဝင်ရန်',
+    'dailyPicks.registerCta': 'အခမဲ့ အကောင့်ဖွင့်ရန်',
+    'dailyPicks.how1.title': 'နေ့တိုင်း သင့်အတွက် ရွေးပေးတယ်',
+    'dailyPicks.how1.body':
+      'အဆုံးမရှိ swipe လုပ်ရမယ့်အစား သင့် Profile၊ မြို့နဲ့ စိတ်ဝင်စားမှုတွေအပေါ် မူတည်ပြီး နေ့တိုင်း အနည်းငယ်ကို ရွေးပေးပါတယ်။',
+    'dailyPicks.how2.title': 'ကြိုက်၊ Super Like သို့မဟုတ် ကျော်',
+    'dailyPicks.how2.body':
+      'စိတ်ဝင်စားရင် ကြိုက်တယ် ကို နှိပ်ပါ၊ ပိုထင်ရှားချင်ရင် Super Like သုံးပါ၊ မဟုတ်ရင် ကျော်ပါ။ သင့်ရွေးချယ်မှုတွေက လျှို့ဝှက်ပါတယ်။',
+    'dailyPicks.how3.title': 'Match ဖြစ်ပြီး စကားပြော',
+    'dailyPicks.how3.body':
+      'သူတို့က သင့်ကို ပြန်ကြိုက်ရင် Match ဖြစ်ပြီး တစ်ယောက်ချင်း စကားပြောခန်း ချက်ချင်း စတင်နိုင်ပါတယ်။',
+    'dailyPicks.metaTitle': 'နေ့စဉ် ရွေးချယ်မှုများ — LOVEVERSE',
+    'dailyPicks.metaDescription':
+      'သင့် LOVEVERSE နေ့စဉ်ရွေးချယ်မှုများ — နေ့တိုင်း အသစ်လဲပေးသော အထူးရွေးထားသူအနည်းငယ်။ ကြိုက်၊ Super Like သို့မဟုတ် ကျော်ဖို့ အကောင့်ဝင်ပါ၊ အပြန်အလှန် ကြိုက်ရင် Match ဖြစ်ပါမယ်။ ၁၈+ သာ။',
+    'dailyPicks.admin.title': 'နေ့စဉ် ရွေးချယ်မှုများ',
+    'dailyPicks.admin.unavailable':
+      'နေ့စဉ်ရွေးချယ်မှု စာရင်းအင်းများ မရသေးပါ။ Server က ထောက်ပံ့လာရင် ဒီမှာ ပေါ်လာပါမယ်။',
+    'dailyPicks.admin.generatedToday': 'ဒီနေ့ ထုတ်ပေးသော ရွေးချယ်မှုများ',
+    'dailyPicks.admin.totalPicks': 'ရွေးချယ်မှု စုစုပေါင်း',
+    'dailyPicks.admin.usersWithPicks': 'ဒီနေ့ ရွေးချယ်မှုရသော အသုံးပြုသူများ',
+    'dailyPicks.admin.acted': 'လုပ်ဆောင်ပြီးသော ရွေးချယ်မှုများ',
+    'dailyPicks.admin.likes': 'နေ့စဉ်ရွေးချယ်မှု ကြိုက်မှုများ',
+    'dailyPicks.admin.superLikes': 'နေ့စဉ်ရွေးချယ်မှု Super Like များ',
+    'dailyPicks.admin.passes': 'နေ့စဉ်ရွေးချယ်မှု ကျော်မှုများ',
+    'dailyPicks.admin.matches': 'နေ့စဉ်ရွေးချယ်မှု Match များ',
+    'dailyPicks.admin.actionRate': 'ရွေးချယ်မှု လုပ်ဆောင်နှုန်း',
+    'dailyPicks.admin.matchRate': 'Match ဖြစ်သော ကြိုက်ခဲ့သည့် ရွေးချယ်မှုနှုန်း',
+    'dailyPicks.admin.limit': 'အသုံးပြုသူတစ်ဦးလျှင် နေ့စဉ်ရွေးချယ်မှုအရေအတွက်',
+    'dailyPicks.admin.limitHint':
+      'အသုံးပြုသူတစ်ဦးစီ တစ်နေ့လျှင် ရွေးချယ်မှု ဘယ်နှခု ရမလဲ (၁-၂၀)။ လက်ရှိ Server ပုံသေတန်ဖိုး ထားချင်ရင် အလွတ်ထားပါ။',
+    'dailyPicks.admin.limitPlaceholder': 'Server ပုံသေတန်ဖိုး',
+    'dailyPicks.admin.limitInvalid':
+      'အသုံးပြုသူတစ်ဦးလျှင် နေ့စဉ်ရွေးချယ်မှုအရေအတွက်က ၁ မှ ၂၀ အတွင်း ကိန်းပြည့် ဖြစ်ရပါမယ်။',
   },
 };
 export function t(locale: Locale, key: string): string {

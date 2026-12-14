@@ -33,6 +33,14 @@ enum SwipeAction {
   SUPERLIKE
 }
 
+/// Daily Picks action (API-facing spelling; SUPER_LIKE maps to
+/// SwipeAction.SUPERLIKE when delegating to DatingService.swipe).
+enum DailyPickAction {
+  LIKE
+  SUPER_LIKE
+  PASS
+}
+
 enum ReportStatus {
   OPEN
   REVIEWED
@@ -84,6 +92,8 @@ model User {
   reportsMade           Report[]             @relation("ReportsMade")
   reportsReceived       Report[]             @relation("ReportsReceived")
   feedbacks             Feedback[]
+  dailyPicks            DailyPick[]          @relation("DailyPickUser")
+  dailyPicksAsCandidate DailyPick[]          @relation("DailyPickCandidate")
 
   @@index([deletedAt])
   @@index([lastActiveAt])
@@ -335,6 +345,13 @@ model BetaSettings {
   inviteOnly       Boolean  @default(false)
   /// false = no new registrations at all (existing users unaffected).
   registrationOpen Boolean  @default(true)
+  /// Daily Picks per user per Asia/Yangon day (admin-tunable, 1-20).
+  dailyPicksLimit  Int      @default(5)
+  /// Temporary maintenance notice: when true, non-admin users are
+  /// blocked in the bot + API (admins bypass). Default OFF.
+  maintenanceMode  Boolean  @default(false)
+  maintenanceMessageMy String @default("🔧 LOVEVERSE Bot ကို လက်ရှိ ပြုပြင်ထိန်းသိမ်းနေပါသည်။\n\nပိုမိုကောင်းမွန်သော ဝန်ဆောင်မှုများ ပေးနိုင်ရန် အဆင့်မြှင့်တင်မှုများ ပြုလုပ်နေပါသည်။ ခဏစောင့်ပေးပါနော်။ ပြန်လည်အသုံးပြုနိုင်သည့်အခါ အသိပေးပါမည်။ ❤️") @db.Text
+  maintenanceMessageEn String @default("🔧 LOVEVERSE Bot is currently under maintenance.\n\nWe're working to improve your experience. Please check back soon. Thank you for your patience! ❤️") @db.Text
   updatedById      String?  @db.Uuid
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
@@ -393,4 +410,27 @@ model BotSession {
 
   @@index([step])
   @@map("bot_sessions")
+}
+
+/// One curated Daily Pick for a user on one Asia/Yangon calendar day.
+/// `dateKey` is YYYY-MM-DD in Asia/Yangon (see src/daily-picks/yangon-date.ts).
+/// Generated once per (user, day); `action`/`actedAt` stay null until the
+/// user acts, which delegates to the normal swipe/match logic.
+model DailyPick {
+  id          String           @id @default(uuid()) @db.Uuid
+  userId      String           @db.Uuid
+  candidateId String           @db.Uuid
+  dateKey     String           @db.VarChar(10)
+  score       Float
+  action      DailyPickAction?
+  createdAt   DateTime         @default(now())
+  actedAt     DateTime?
+  user        User             @relation("DailyPickUser", fields: [userId], references: [id], onDelete: Cascade)
+  candidate   User             @relation("DailyPickCandidate", fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, candidateId, dateKey])
+  @@index([userId, dateKey])
+  @@index([candidateId, dateKey])
+  @@index([dateKey, action])
+  @@map("daily_picks")
 }

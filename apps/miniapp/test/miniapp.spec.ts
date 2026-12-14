@@ -23,11 +23,21 @@ import {
   normalizeRateLimits,
   profileCompletionPercent,
   shouldShowAnnouncement,
+  isMaintenanceError,
+  maintenanceMessagesFromError,
   normalizeInvite,
+  normalizeMaintenanceStatus,
   normalizeMessages,
   normalizeProfile,
   normalizeReferrals,
+  dailyPicksRefreshDeadline,
+  normalizeDailyPickAction,
+  normalizeDailyPickActionResult,
+  normalizeDailyPicks,
+  normalizeDailyPicksStats,
+  splitCountdown,
 } from '../src/api';
+import { countdownLabel, scorePercent } from '../src/DailyPicks';
 import {
   initTelegram,
   referralCodeFromStartParam,
@@ -613,6 +623,10 @@ describe('Beta launch prep (settings, health, export, delete, gating errors)', (
       maxUsers: null,
       inviteOnly: false,
       registrationOpen: true,
+      dailyPicksLimit: null,
+      maintenanceMode: false,
+      maintenanceMessageMy: '',
+      maintenanceMessageEn: '',
       currentUsers: null,
       spotsRemaining: null,
     });
@@ -620,6 +634,10 @@ describe('Beta launch prep (settings, health, export, delete, gating errors)', (
       maxUsers: 1000,
       inviteOnly: true,
       registrationOpen: true,
+      dailyPicksLimit: null,
+      maintenanceMode: false,
+      maintenanceMessageMy: '',
+      maintenanceMessageEn: '',
       currentUsers: null,
       spotsRemaining: null,
     });
@@ -662,6 +680,10 @@ describe('Beta launch prep (settings, health, export, delete, gating errors)', (
       maxUsers: null,
       inviteOnly: false,
       registrationOpen: true,
+      dailyPicksLimit: null,
+      maintenanceMode: false,
+      maintenanceMessageMy: '',
+      maintenanceMessageEn: '',
       currentUsers: null,
       spotsRemaining: null,
     });
@@ -677,6 +699,10 @@ describe('Beta launch prep (settings, health, export, delete, gating errors)', (
       maxUsers: null,
       inviteOnly: true,
       registrationOpen: true,
+      dailyPicksLimit: null,
+      maintenanceMode: false,
+      maintenanceMessageMy: '',
+      maintenanceMessageEn: '',
       currentUsers: 42,
       spotsRemaining: null,
     });
@@ -1060,6 +1086,325 @@ describe('Admin ops + announcements (moderation, audit, rate, banner)', () => {
     for (const key of keys) {
       expect(t('en', key), key).not.toBe(key);
       expect(t('my', key), key).not.toBe(key);
+      expect(t('my', key), key).not.toBe(t('en', key));
+    }
+  });
+});
+
+describe('Daily Picks (contract, normalizers, admin, i18n)', () => {
+  const contract = {
+    dateKey: '2026-12-15',
+    refreshAt: '2026-12-16T00:00:00.000Z',
+    secondsUntilRefresh: 3600,
+    limit: 5,
+    picks: [
+      {
+        id: 'pick1',
+        candidate: {
+          userId: 'u2',
+          displayName: 'Thiri',
+          age: 26,
+          city: 'Yangon',
+          bio: 'Coffee and books',
+          photos: ['https://x/1.jpg'],
+          interests: ['music', 'books'],
+        },
+        score: 0.92,
+        action: null,
+      },
+      {
+        id: 'pick2',
+        candidate: { userId: 'u3', displayName: 'Aye', age: 24, city: 'Mandalay', photos: [] },
+        score: 81,
+        action: 'SUPER_LIKE',
+      },
+    ],
+  };
+
+  it('normalizes the GET /daily-picks contract shape', () => {
+    const picks = normalizeDailyPicks(contract);
+    expect(picks.dateKey).toBe('2026-12-15');
+    expect(picks.refreshAt).toBe('2026-12-16T00:00:00.000Z');
+    expect(picks.secondsUntilRefresh).toBe(3600);
+    expect(picks.limit).toBe(5);
+    expect(picks.picks).toHaveLength(2);
+    expect(picks.picks[0].candidate.id).toBe('u2');
+    expect(picks.picks[0].candidate.photoUrl).toBe('https://x/1.jpg');
+    expect(picks.picks[0].action).toBeNull();
+    expect(picks.picks[1].action).toBe('SUPER_LIKE');
+  });
+
+  it('tolerates wrapped/flattened variants and drops id-less picks', () => {
+    const picks = normalizeDailyPicks({
+      data: {
+        date: '2026-12-15',
+        nextRefreshAt: '2026-12-16T00:00:00.000Z',
+        refreshInSeconds: -5,
+        dailyPicksLimit: 3,
+        picks: [
+          { id: 'p1', userId: 'u9', displayName: 'Flat', action: 'superlike' },
+          { candidate: { displayName: 'No ids' } },
+        ],
+      },
+    });
+    expect(picks.dateKey).toBe('2026-12-15');
+    expect(picks.secondsUntilRefresh).toBe(0);
+    expect(picks.limit).toBe(3);
+    expect(picks.picks).toHaveLength(1);
+    expect(picks.picks[0].candidate.displayName).toBe('Flat');
+    expect(picks.picks[0].action).toBe('SUPER_LIKE');
+    expect(normalizeDailyPicks(null).picks).toEqual([]);
+    expect(normalizeDailyPickAction('super-like')).toBe('SUPER_LIKE');
+    expect(normalizeDailyPickAction('NOPE')).toBeNull();
+    expect(normalizeDailyPickAction(null)).toBeNull();
+  });
+
+  it('action result: updated pick, match info, and bare shapes', () => {
+    const withMatch = normalizeDailyPickActionResult(
+      {
+        pick: { ...contract.picks[0], action: 'LIKE' },
+        matched: true,
+        match: { id: 'm1', conversationId: 'c1' },
+      },
+      'LIKE',
+    );
+    expect(withMatch.matched).toBe(true);
+    expect(withMatch.matchId).toBe('m1');
+    expect(withMatch.conversationId).toBe('c1');
+    expect(withMatch.pick?.action).toBe('LIKE');
+
+    const bare = normalizeDailyPickActionResult({ id: 'pick1', action: 'PASS' }, 'PASS');
+    expect(bare.matched).toBe(false);
+    expect(bare.action).toBe('PASS');
+
+    const matchOnly = normalizeDailyPickActionResult({ matchId: 'm2' }, 'SUPER_LIKE');
+    expect(matchOnly.matched).toBe(true);
+    expect(matchOnly.action).toBe('SUPER_LIKE');
+    expect(matchOnly.pick).toBeNull();
+  });
+
+  it('dailyPicks + action + admin stats hit contract paths and bodies', async () => {
+    const calls: { url: string; method?: string; body?: string }[] = [];
+    const fetchFn = vi.fn(async (url: string, init: RequestInit) => {
+      calls.push({ url, method: init.method, body: init.body as string });
+      if (url.endsWith('/daily-picks')) return json(200, contract);
+      if (url.includes('/daily-picks/pick1/action')) {
+        return json(200, {
+          pick: { ...contract.picks[0], action: 'LIKE' },
+          matched: true,
+          matchId: 'm1',
+          conversationId: 'c1',
+        });
+      }
+      if (url.endsWith('/admin/daily-picks/stats')) {
+        return json(200, {
+          generatedToday: 120,
+          usersWithPicks: 30,
+          likes: 40,
+          superLikes: 5,
+          passes: 20,
+          matches: 8,
+          actionRate: 54,
+          limit: 5,
+        });
+      }
+      return json(404, { message: 'nope' });
+    });
+    const api = new ApiClient('https://api.example', fetchFn as never, fakeStorage());
+    expect((await api.dailyPicks()).picks).toHaveLength(2);
+    const result = await api.dailyPickAction('pick1', 'LIKE');
+    expect(result.matched).toBe(true);
+    expect(calls[1].method).toBe('POST');
+    expect(JSON.parse(calls[1].body!)).toEqual({ action: 'LIKE' });
+    const stats = await api.adminDailyPicksStats();
+    expect(stats.generatedToday).toBe(120);
+    expect(stats.actionRate).toBeCloseTo(0.54);
+    expect(stats.limit).toBe(5);
+    expect(calls.map((c) => c.url)).toEqual([
+      'https://api.example/daily-picks',
+      'https://api.example/daily-picks/pick1/action',
+      'https://api.example/admin/daily-picks/stats',
+    ]);
+  });
+
+  it('admin stats absent fields stay null; beta settings round-trip dailyPicksLimit', async () => {
+    expect(normalizeDailyPicksStats({})).toEqual({
+      generatedToday: null,
+      totalPicks: null,
+      usersWithPicks: null,
+      acted: null,
+      likes: null,
+      superLikes: null,
+      passes: null,
+      matches: null,
+      actionRate: null,
+      matchRate: null,
+      limit: null,
+    });
+    // Live API stats shape (actionsToday breakdown, matchRateToday ratio).
+    const live = normalizeDailyPicksStats({
+      dateKey: '2026-12-15',
+      limit: 5,
+      totalPicksToday: 120,
+      totalPicks: 900,
+      uniqueUsersToday: 30,
+      actionsToday: { LIKE: 40, SUPER_LIKE: 5, PASS: 20, pending: 55 },
+      matchesFromPicksToday: 8,
+      matchRateToday: 8 / 45,
+    });
+    expect(live.generatedToday).toBe(120);
+    expect(live.usersWithPicks).toBe(30);
+    expect(live.acted).toBe(65);
+    expect(live.likes).toBe(40);
+    expect(live.matches).toBe(8);
+    expect(live.matchRate).toBeCloseTo(8 / 45);
+    expect(normalizeBetaSettings({ maxUsers: 0 }).dailyPicksLimit).toBeNull();
+    expect(normalizeBetaSettings({ dailyPicksLimit: 7 }).dailyPicksLimit).toBe(7);
+
+    const bodies: string[] = [];
+    const fetchFn = vi.fn(async (_url: string, init: RequestInit) => {
+      bodies.push(init.body as string);
+      return json(200, { maxUsers: 0, inviteOnly: false, dailyPicksLimit: 7 });
+    });
+    const api = new ApiClient('https://api.example', fetchFn as never, fakeStorage());
+    const saved = await api.updateAdminBetaSettings({
+      maxUsers: null,
+      inviteOnly: false,
+      dailyPicksLimit: 7,
+    });
+    expect(saved.dailyPicksLimit).toBe(7);
+    expect(JSON.parse(bodies[0]).dailyPicksLimit).toBe(7);
+    // Omitted limit is not sent (older APIs never see the field).
+    await api.updateAdminBetaSettings({ maxUsers: null, inviteOnly: false });
+    expect(JSON.parse(bodies[1])).not.toHaveProperty('dailyPicksLimit');
+  });
+
+  it('countdown helpers: split, deadline preference, labels, score', () => {
+    expect(splitCountdown(3661)).toEqual({ hours: 1, minutes: 1, seconds: 1 });
+    expect(splitCountdown(-10)).toEqual({ hours: 0, minutes: 0, seconds: 0 });
+    expect(
+      dailyPicksRefreshDeadline(
+        { refreshAt: '2026-12-16T00:00:00.000Z', secondsUntilRefresh: 10 },
+        1000,
+      ),
+    ).toBe(Date.parse('2026-12-16T00:00:00.000Z'));
+    expect(dailyPicksRefreshDeadline({ refreshAt: 'junk', secondsUntilRefresh: 90 }, 1000)).toBe(
+      91000,
+    );
+    expect(dailyPicksRefreshDeadline({ refreshAt: null, secondsUntilRefresh: null }, 0)).toBeNull();
+    expect(countdownLabel('en', 7 * 3600 + 12 * 60)).toBe('7h 12m');
+    expect(countdownLabel('en', 12 * 60 + 30)).toBe('12m 30s');
+    expect(countdownLabel('my', 3600)).toContain('နာရီ');
+    expect(scorePercent(0.92)).toBe(92);
+    expect(scorePercent(81)).toBe(81);
+  });
+
+  it('dailyPicks.* strings exist in Myanmar and English with key parity', () => {
+    const keys = (locale: 'en' | 'my') =>
+      Object.keys(catalogs[locale])
+        .filter((k) => k.startsWith('dailyPicks.'))
+        .sort();
+    expect(keys('en').length).toBeGreaterThanOrEqual(35);
+    expect(keys('my')).toEqual(keys('en'));
+    for (const key of keys('en')) {
+      expect(t('en', key).trim(), key).not.toBe('');
+      expect(t('my', key).trim(), key).not.toBe('');
+    }
+    for (const key of [
+      'dailyPicks.nav',
+      'dailyPicks.title',
+      'dailyPicks.subtitle',
+      'dailyPicks.countdown',
+      'dailyPicks.refreshIn',
+      'dailyPicks.emptyTitle',
+      'dailyPicks.emptyBody',
+      'dailyPicks.like',
+      'dailyPicks.pass',
+      'dailyPicks.doneTitle',
+      'dailyPicks.doneBody',
+    ]) {
+      expect(t('my', key), key).not.toBe(t('en', key));
+    }
+    expect(t('en', 'dailyPicks.refreshIn')).toContain('{hours}');
+    expect(t('en', 'dailyPicks.refreshIn')).toContain('{minutes}');
+  });
+});
+
+describe('Maintenance mode (status, error, settings round-trip)', () => {
+  function recordingApi(handler: (url: string, init: RequestInit) => Response) {
+    const calls: { url: string; method: string; body: unknown }[] = [];
+    const fetchFn = vi.fn(async (url: string, init: RequestInit = {}) => {
+      calls.push({
+        url,
+        method: init.method ?? 'GET',
+        body: init.body ? JSON.parse(init.body as string) : undefined,
+      });
+      return handler(url, init);
+    });
+    return { api: new ApiClient('https://api.example', fetchFn as never, fakeStorage()), calls };
+  }
+
+  it('maintenance mode: status normalize, error classify, settings round-trip', async () => {
+    expect(normalizeMaintenanceStatus({})).toEqual({
+      maintenanceMode: false,
+      messageMy: '',
+      messageEn: '',
+    });
+    expect(
+      normalizeMaintenanceStatus({ maintenanceMode: true, messageMy: 'MY', messageEn: 'EN' }),
+    ).toEqual({ maintenanceMode: true, messageMy: 'MY', messageEn: 'EN' });
+    const err = new ApiError(503, 'EN', 'MAINTENANCE', {
+      code: 'MAINTENANCE',
+      messageMy: 'MY',
+      messageEn: 'EN',
+    });
+    expect(isMaintenanceError(err)).toBe(true);
+    expect(isMaintenanceError(new ApiError(503, 'x', 'OTHER'))).toBe(false);
+    expect(maintenanceMessagesFromError(err)).toEqual({ messageMy: 'MY', messageEn: 'EN' });
+    expect(normalizeBetaSettings({ maintenanceMode: true }).maintenanceMode).toBe(true);
+    const { api, calls } = recordingApi((url) =>
+      url.endsWith('/maintenance/status')
+        ? json(200, { maintenanceMode: true, messageMy: 'MY', messageEn: 'EN' })
+        : json(200, {
+            maxUsers: 0,
+            inviteOnly: false,
+            maintenanceMode: true,
+            maintenanceMessageMy: 'MY',
+            maintenanceMessageEn: 'EN',
+          }),
+    );
+    expect(await api.maintenanceStatus()).toEqual({
+      maintenanceMode: true,
+      messageMy: 'MY',
+      messageEn: 'EN',
+    });
+    expect(calls[0].url).toBe('https://api.example/maintenance/status');
+    const saved = await api.updateAdminBetaSettings({
+      maxUsers: null,
+      inviteOnly: false,
+      maintenanceMode: true,
+      maintenanceMessageMy: 'MY',
+      maintenanceMessageEn: 'EN',
+    });
+    expect(saved.maintenanceMode).toBe(true);
+    expect(saved.maintenanceMessageMy).toBe('MY');
+    expect(calls[1].body).toEqual({
+      maxUsers: 0,
+      inviteOnly: false,
+      maintenanceMode: true,
+      maintenanceMessageMy: 'MY',
+      maintenanceMessageEn: 'EN',
+    });
+    for (const key of [
+      'app.admin.maintenance',
+      'app.admin.maintenanceBody',
+      'app.admin.maintenanceMessageMy',
+      'app.admin.maintenanceMessageEn',
+      'app.maintenance.title',
+      'app.maintenance.body',
+    ]) {
+      expect(t('en', key).trim(), key).not.toBe('');
+      expect(t('my', key).trim(), key).not.toBe('');
       expect(t('my', key), key).not.toBe(t('en', key));
     }
   });

@@ -129,6 +129,7 @@ export class AuthService {
     meta?: Meta,
     referralCode?: string,
   ) {
+    await this.beta.assertNotMaintenance(null);
     const email = emailRaw.trim().toLowerCase();
     if (isDisposableEmail(email)) {
       throw new HttpException(
@@ -175,6 +176,8 @@ export class AuthService {
     if (!user || !user.passwordHash || !ok || user.deletedAt || user.isBanned) {
       throw new UnauthorizedException(GENERIC_LOGIN_ERROR);
     }
+    // Maintenance: only admins may sign in (503 MAINTENANCE otherwise).
+    await this.beta.assertNotMaintenance(user.role);
     await this.prisma.user.update({ where: { id: user.id }, data: { lastActiveAt: new Date() } });
     return { user: publicUser(user), tokens: await this.tokens.issue(user, meta) };
   }
@@ -237,12 +240,14 @@ export class AuthService {
     if (profile.email && profile.emailVerified) {
       const byEmail = await this.prisma.user.findUnique({ where: { email: profile.email } });
       if (byEmail) {
+        await this.beta.assertNotMaintenance(byEmail.role);
         await this.prisma.authProvider.create({
           data: { userId: byEmail.id, provider: 'GOOGLE', providerUserId: profile.sub },
         });
         return this.finishExternalLogin(byEmail, meta);
       }
     }
+    await this.beta.assertNotMaintenance(null);
     const dob = this.assertAdult(dateOfBirth);
     const user = await this.prisma.$transaction(async (tx) => {
       await this.beta.lockRegistration(tx);
@@ -288,6 +293,9 @@ export class AuthService {
       }
       return this.finishExternalLogin(user, meta);
     }
+    await this.beta.assertNotMaintenance(null, {
+      exempt: this.isAdminTelegramId(profile.id),
+    });
     const dob = this.assertAdult(dateOfBirth);
     const displayName =
       [profile.firstName, profile.lastName].filter(Boolean).join(' ') || 'LOVEVERSE User';
@@ -586,6 +594,7 @@ export class AuthService {
     meta?: Meta,
   ) {
     if (user.deletedAt || user.isBanned) throw new UnauthorizedException('Account is not active');
+    await this.beta.assertNotMaintenance(user.role);
     await this.prisma.user.update({ where: { id: user.id }, data: { lastActiveAt: new Date() } });
     const tokens: IssuedTokens = await this.tokens.issue(user, meta);
     return { user: publicUser(user), tokens };

@@ -2,6 +2,7 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { createHash, randomBytes } from 'crypto';
+import { BetaSettingsService } from '../beta/beta-settings.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface AccessPayload {
@@ -25,6 +26,7 @@ export class TokenService {
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     private readonly prisma: PrismaService,
+    private readonly beta: BetaSettingsService,
   ) {}
 
   private secret(): string {
@@ -89,6 +91,9 @@ export class TokenService {
     if (session.user.deletedAt || session.user.isBanned) {
       throw new UnauthorizedException('Account is not active');
     }
+    // Maintenance: non-admin sessions cannot refresh (503); the
+    // refresh token is left unrevoked so it works again afterwards.
+    await this.beta.assertNotMaintenance(session.user.role);
     await this.prisma.session.update({
       where: { id: session.id },
       data: { revokedAt: new Date() },

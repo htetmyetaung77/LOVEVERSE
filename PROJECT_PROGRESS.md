@@ -148,3 +148,10 @@ Updated: 2026-12-13
 - Trust & Safety: moderation queue/dismiss, spam flags, AdminAuditLog recorded on admin actions; rate-limit 429 counters endpoint; announcements (MY/EN, publish/disable) API + MiniApp/Website banners; profile completion reminders MiniApp + bot.
 - Migration 20261215120000_trust_safety_announcements (additive). Docs ROLLBACK.md + MONITORING_RUNBOOK updated.
 - Tests: API 71/71, MiniApp 36/36, Web 28/28; build/typecheck/lint pass. No commit/deploy (parent).
+
+## Maintenance Mode (2026-12-15)
+- BetaSettings.maintenanceMode (default OFF) + maintenanceMessageMy/En with the exact default bilingual notice; migration 20261215190000_maintenance_mode (additive). Admin dashboard toggle + MY/EN message editors in beta settings (audited, message bodies not logged).
+- Backend enforcement: global MaintenanceGuard returns 503 {code:MAINTENANCE,messageMy,messageEn} for non-admin API calls (allowlist: /health, /maintenance/status, /telegram/webhook, /admin/*, admin-capable auth); non-admin login/register/refresh/telegram/google blocked in AuthService/TokenService; ADMIN/SUPER_ADMIN role + ADMIN_TELEGRAM_IDS bypass everywhere.
+- Bot: middleware replies only the notice (session locale, else Telegram language, else both) with remove_keyboard for all commands/messages/callbacks; match notifications to blocked users suppressed; fail-closed on check errors (env admins still pass).
+- MiniApp: maintenance screen from 503/status, 60s poll while open for non-admins; public GET /maintenance/status.
+- Tests: API 90/90 (11 suites, maintenance 7 new), MiniApp 44/44, Web 35/35; turbo build/typecheck/lint/test 18/18. Daily Picks uncommitted work preserved. No commit/deploy (parent).

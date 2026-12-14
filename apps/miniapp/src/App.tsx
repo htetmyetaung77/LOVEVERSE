@@ -6,6 +6,8 @@ import {
   ApiError,
   apiBaseUrl,
   betaRegistrationErrorKind,
+  isMaintenanceError,
+  maintenanceMessagesFromError,
   profileCompletionPercent,
   type Conversation,
   type DiscoverProfile,
@@ -31,10 +33,20 @@ import {
   OnboardingView,
   ProfileCompletionBanner,
 } from './Growth';
+import { DailyPicksView } from './DailyPicks';
 
 type View =
-  'discover' | 'matches' | 'chat' | 'profile' | 'premium' | 'invite' | 'feedback' | 'admin';
-type Phase = 'loading' | 'dob' | 'onboarding' | 'ready' | 'error' | 'no-telegram' | 'deleted';
+  | 'discover'
+  | 'daily'
+  | 'matches'
+  | 'chat'
+  | 'profile'
+  | 'premium'
+  | 'invite'
+  | 'feedback'
+  | 'admin';
+type Phase =
+  'loading' | 'dob' | 'onboarding' | 'ready' | 'error' | 'no-telegram' | 'deleted' | 'maintenance';
 
 const api = new ApiClient(apiBaseUrl());
 const REPORT_REASONS = ['spam', 'harassment', 'fake', 'inappropriate', 'other'] as const;
@@ -1549,6 +1561,9 @@ export default function App() {
   const [initData, setInitData] = useState('');
   const [referralCode, setReferralCode] = useState<string | undefined>(undefined);
   const [toast, setToast] = useState<string | null>(null);
+  const [maintenance, setMaintenance] = useState<{ messageMy: string; messageEn: string } | null>(
+    null,
+  );
   const [chatTarget, setChatTarget] = useState<{ id: string; other: PublicUser } | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
 
@@ -1565,6 +1580,24 @@ export default function App() {
       setUser(me);
       setPhase(me.onboardingCompleted === false ? 'onboarding' : 'ready');
     } catch (err) {
+      if (isMaintenanceError(err)) {
+        // Backend maintenance mode: non-admins get only the notice.
+        // Prefer the texts from the error body; fall back to the
+        // public status endpoint, then the i18n default body.
+        const fromError = maintenanceMessagesFromError(err);
+        if (fromError) {
+          setMaintenance(fromError);
+        } else {
+          const status = await api.maintenanceStatus().catch(() => null);
+          setMaintenance(
+            status
+              ? { messageMy: status.messageMy, messageEn: status.messageEn }
+              : { messageMy: '', messageEn: '' },
+          );
+        }
+        setPhase('maintenance');
+        return;
+      }
       if (err instanceof ApiError && err.status === 400 && /dateOfBirth|18/.test(err.message)) {
         setPhase('dob');
         return;
@@ -1605,6 +1638,27 @@ export default function App() {
     }
     void signIn(data, undefined, referral);
   }, [signIn]);
+
+  // If maintenance is switched ON while the app is open, non-admins
+  // move to the notice screen (backend already blocks their APIs).
+  useEffect(() => {
+    if (phase !== 'ready' && phase !== 'onboarding') return;
+    if (user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN') return;
+    let cancelled = false;
+    const check = async () => {
+      const status = await api.maintenanceStatus().catch(() => null);
+      if (!cancelled && status?.maintenanceMode) {
+        setMaintenance({ messageMy: status.messageMy, messageEn: status.messageEn });
+        setPhase('maintenance');
+      }
+    };
+    void check();
+    const timer = window.setInterval(() => void check(), 60_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [phase, user?.role]);
 
   const switchLocale = (next: Locale) => {
     setLocale(next);
@@ -1653,6 +1707,26 @@ export default function App() {
         <div className="logo">💜</div>
         <h1>{t(locale, 'app.profile.deletedTitle')}</h1>
         <p className="muted">{t(locale, 'app.profile.deletedBody')}</p>
+      </main>
+    );
+  }
+
+  if (phase === 'maintenance') {
+    const notice =
+      (locale === 'my' ? maintenance?.messageMy : maintenance?.messageEn) ||
+      maintenance?.messageMy ||
+      maintenance?.messageEn ||
+      t(locale, 'app.maintenance.body');
+    return (
+      <main className="screen center">
+        <div className="logo">🔧</div>
+        <h1>{t(locale, 'app.maintenance.title')}</h1>
+        <p className="muted" style={{ whiteSpace: 'pre-line' }}>
+          {notice}
+        </p>
+        <button className="primary" onClick={() => void signIn(initData, undefined, referralCode)}>
+          {t(locale, 'app.retry')}
+        </button>
       </main>
     );
   }
@@ -1706,6 +1780,7 @@ export default function App() {
 
   const nav: { key: Exclude<View, 'premium' | 'feedback' | 'admin'>; icon: string }[] = [
     { key: 'discover', icon: '🔥' },
+    { key: 'daily', icon: '⭐' },
     { key: 'matches', icon: '💘' },
     { key: 'chat', icon: '💬' },
     { key: 'invite', icon: '🎁' },
@@ -1726,6 +1801,16 @@ export default function App() {
       <main className="content">
         {view === 'discover' && (
           <DiscoverView
+            locale={locale}
+            notify={notify}
+            goProfile={() => setView('profile')}
+            goInvite={() => setView('invite')}
+            openChat={openChat}
+          />
+        )}
+        {view === 'daily' && (
+          <DailyPicksView
+            api={api}
             locale={locale}
             notify={notify}
             goProfile={() => setView('profile')}
@@ -1812,7 +1897,7 @@ export default function App() {
             }}
           >
             <span className="nav-icon">{item.icon}</span>
-            {t(locale, `app.nav.${item.key}`)}
+            {item.key === 'daily' ? t(locale, 'dailyPicks.nav') : t(locale, `app.nav.${item.key}`)}
           </button>
         ))}
       </nav>

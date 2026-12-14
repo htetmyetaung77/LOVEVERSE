@@ -111,8 +111,11 @@ export class StructuredErrorFilter implements ExceptionFilter {
       this.rateLimits?.record(req.url);
     }
 
+    // Maintenance 503s are expected admin-controlled responses, not
+    // server faults: log at warn without a stack trace.
+    const isMaintenance = code === 'MAINTENANCE';
     const logLine = JSON.stringify({
-      level: status >= 500 ? 'error' : 'warn',
+      level: status >= 500 && !isMaintenance ? 'error' : 'warn',
       event: 'http_error',
       timestamp: new Date().toISOString(),
       requestId,
@@ -123,11 +126,11 @@ export class StructuredErrorFilter implements ExceptionFilter {
       errorName: exception instanceof Error ? exception.name : 'UnknownError',
       // Sanitized + truncated; 4xx messages are our own API messages.
       message: sanitizeForLog(exception instanceof Error ? exception.message : String(exception)),
-      ...(status >= 500 && exception instanceof Error && exception.stack
+      ...(status >= 500 && !isMaintenance && exception instanceof Error && exception.stack
         ? { stack: sanitizeForLog(exception.stack.split('\n').slice(0, 5).join('\n')) }
         : {}),
     });
-    if (status >= 500) this.logger.error(logLine);
+    if (status >= 500 && !isMaintenance) this.logger.error(logLine);
     else this.logger.warn(logLine);
 
     res.setHeader?.('x-request-id', requestId);

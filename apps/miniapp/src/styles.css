@@ -1189,3 +1189,120 @@ button:disabled {
   min-width: 2ch;
   text-align: right;
 }
+
+/* Daily Picks */
+.pick-countdown {
+  text-align: center;
+  font-weight: 700;
+  color: #ffd6e7;
+  border: 1px solid rgba(255, 209, 102, 0.4);
+  background: rgba(255, 209, 102, 0.1);
+  border-radius: 999px;
+  padding: 8px 14px;
+  margin: 0;
+}
+.pick-card {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.pick-card.acted {
+  opacity: 0.82;
+}
+.pick-photo-wrap {
+  position: relative;
+}
+.pick-photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+.pick-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.pick-placeholder .placeholder-initial {
+  font-size: 84px;
+}
+.pick-score {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffd166;
+  background: rgba(11, 7, 20, 0.6);
+  border: 1px solid rgba(255, 209, 102, 0.5);
+  backdrop-filter: blur(8px);
+}
+.pick-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 18px 4px;
+}
+.pick-info h3 {
+  font-size: 22px;
+}
+.pick-info .age {
+  font-weight: 500;
+  color: #ffd6e7;
+}
+.pick-bio {
+  color: #efe9ff;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.pick-chip {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: var(--border);
+}
+.pick-actions {
+  display: flex;
+  gap: 10px;
+  padding: 14px 18px 18px;
+}
+.pick-btn {
+  flex: 1;
+  padding: 12px 6px;
+  font-weight: 700;
+}
+.pick-btn.super {
+  color: #7dd3fc;
+  border-color: rgba(125, 211, 252, 0.5);
+  background: linear-gradient(145deg, rgba(56, 189, 248, 0.2), rgba(139, 92, 246, 0.2));
+}
+.pick-acted {
+  margin: 12px 18px 18px;
+  text-align: center;
+  font-weight: 800;
+  color: #4ade80;
+  border: 1px solid rgba(74, 222, 128, 0.45);
+  background: rgba(74, 222, 128, 0.1);
+  border-radius: 999px;
+  padding: 10px 14px;
+}
+.pick-acted.passed {
+  color: var(--muted);
+  border-color: var(--border);
+  background: rgba(255, 255, 255, 0.04);
+}
+.pick-done {
+  padding: 28px 24px;
+  border-color: rgba(74, 222, 128, 0.45);
+  background: linear-gradient(160deg, rgba(74, 222, 128, 0.12), rgba(139, 92, 246, 0.12));
+}
+/* Six bottom-nav entries now (Daily Picks added): keep labels on one line. */
+.bottomnav button {
+  font-size: 11px;
+  white-space: nowrap;
+}

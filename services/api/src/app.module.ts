@@ -4,8 +4,10 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { BetaModule } from './beta/beta.module';
+import { MaintenanceGuard } from './beta/maintenance.guard';
 import { BotModule } from './bot/bot.module';
 import { StructuredErrorFilter } from './common/structured-error.filter';
+import { DailyPicksModule } from './daily-picks/daily-picks.module';
 import { DatingModule } from './dating/dating.module';
 import { GrowthModule } from './growth/growth.module';
 import { ConfigModule } from '@nestjs/config';
@@ -27,12 +29,14 @@ import { PrismaModule } from './prisma/prisma.module';
     AuthModule,
     BotModule,
     DatingModule,
+    DailyPicksModule,
     GrowthModule,
     BetaModule,
     OpsModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: MaintenanceGuard },
     { provide: APP_FILTER, useClass: StructuredErrorFilter },
   ],
   controllers: [HealthController],

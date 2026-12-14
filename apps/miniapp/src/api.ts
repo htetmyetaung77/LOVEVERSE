@@ -250,6 +250,215 @@ export function normalizeDiscover(payload: unknown): DiscoverProfile[] {
     .filter((p) => p.id);
 }
 
+// ---- Daily Picks (GET /daily-picks, POST /daily-picks/:id/action) ----
+
+export type DailyPickAction = 'LIKE' | 'SUPER_LIKE' | 'PASS';
+
+export interface DailyPick {
+  id: string;
+  candidate: DiscoverProfile;
+  /** Compatibility score as sent by the API (0-1 or 0-100), null when absent. */
+  score: number | null;
+  action: DailyPickAction | null;
+}
+
+export interface DailyPicks {
+  dateKey: string | null;
+  /** ISO timestamp of the next refresh, when the API sends one. */
+  refreshAt: string | null;
+  secondsUntilRefresh: number | null;
+  limit: number | null;
+  picks: DailyPick[];
+}
+
+export interface DailyPickActionResult {
+  /** Updated pick from the API, when it returns one. */
+  pick: DailyPick | null;
+  action: DailyPickAction | null;
+  matched: boolean;
+  matchId: string | null;
+  conversationId: string | null;
+}
+
+/** Accept LIKE / SUPER_LIKE / SUPERLIKE / super-like spellings; else null. */
+export function normalizeDailyPickAction(v: unknown): DailyPickAction | null {
+  if (typeof v !== 'string') return null;
+  const key = v
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, '_');
+  if (key === 'LIKE') return 'LIKE';
+  if (key === 'SUPER_LIKE' || key === 'SUPERLIKE') return 'SUPER_LIKE';
+  if (key === 'PASS') return 'PASS';
+  return null;
+}
+
+function normalizeCandidate(v: unknown): DiscoverProfile {
+  const r = asRecord(v);
+  const photos = asStringArray(r.photos);
+  const photoUrl = asString(r.photoUrl) ?? photos[0] ?? null;
+  return {
+    // Daily-pick candidates key the person as userId; discover uses id.
+    id: asString(r.userId) ?? asString(r.id) ?? '',
+    displayName: asString(r.displayName),
+    age: typeof r.age === 'number' && r.age > 0 ? r.age : null,
+    bio: asString(r.bio),
+    gender: asString(r.gender),
+    city: asString(r.city),
+    countryCode: asString(r.countryCode),
+    interests: asStringArray(r.interests),
+    photoUrl,
+    photos: photos.length ? photos : photoUrl ? [photoUrl] : [],
+  };
+}
+
+export function normalizeDailyPick(v: unknown): DailyPick | null {
+  const r = asRecord(v);
+  // Candidate may be nested ({candidate:{...}}) or flattened onto the pick.
+  const candidate = normalizeCandidate(r.candidate ?? r.profile ?? r.user ?? r);
+  const id = asString(r.id) ?? asString(r.pickId) ?? '';
+  if (!id && !candidate.id) return null;
+  return {
+    id: id || candidate.id,
+    candidate,
+    score: typeof r.score === 'number' && Number.isFinite(r.score) ? r.score : null,
+    action: normalizeDailyPickAction(r.action ?? r.status),
+  };
+}
+
+/** GET /daily-picks -> {dateKey, refreshAt, secondsUntilRefresh, limit, picks}. */
+export function normalizeDailyPicks(payload: unknown): DailyPicks {
+  const r = unwrap(payload, 'dailyPicks');
+  const seconds = r.secondsUntilRefresh ?? r.refreshInSeconds ?? r.secondsToRefresh;
+  const limit = r.limit ?? r.dailyLimit ?? r.dailyPicksLimit;
+  return {
+    dateKey: asString(r.dateKey) ?? asString(r.date),
+    refreshAt:
+      asString(r.refreshAt) ?? asString(r.nextRefreshAt) ?? asString(r.refreshesAt) ?? null,
+    secondsUntilRefresh:
+      typeof seconds === 'number' && Number.isFinite(seconds) ? Math.max(0, seconds) : null,
+    limit: typeof limit === 'number' && Number.isFinite(limit) && limit > 0 ? limit : null,
+    picks: asArray(r.picks ?? payload, 'picks')
+      .map(normalizeDailyPick)
+      .filter((p): p is DailyPick => p !== null),
+  };
+}
+
+/**
+ * POST /daily-picks/:id/action response, handled defensively: it may be the
+ * updated pick, {pick, matched, match}, or {matched, matchId, conversationId}.
+ */
+export function normalizeDailyPickActionResult(
+  payload: unknown,
+  fallbackAction?: DailyPickAction,
+): DailyPickActionResult {
+  const r = unwrap(payload, 'result');
+  const pick = normalizeDailyPick(r.pick ?? r);
+  const match = asRecord(r.match);
+  const matchId = asString(r.matchId) ?? asString(match.id);
+  return {
+    pick: pick && (r.pick || pick.candidate.id || pick.action) ? pick : null,
+    action: normalizeDailyPickAction(r.action) ?? pick?.action ?? fallbackAction ?? null,
+    matched: r.matched === true || r.isMatch === true || Boolean(matchId),
+    matchId,
+    conversationId:
+      asString(r.conversationId) ??
+      asString(match.conversationId) ??
+      asString(asRecord(r.conversation).id),
+  };
+}
+
+/** Split a countdown into whole hours/minutes/seconds (clamped at zero). */
+export function splitCountdown(totalSeconds: number): {
+  hours: number;
+  minutes: number;
+  seconds: number;
+} {
+  const s = Math.max(0, Math.floor(Number.isFinite(totalSeconds) ? totalSeconds : 0));
+  return { hours: Math.floor(s / 3600), minutes: Math.floor((s % 3600) / 60), seconds: s % 60 };
+}
+
+/**
+ * Milliseconds until the next refresh: prefer the absolute refreshAt, else
+ * secondsUntilRefresh counted from when the payload was received.
+ */
+export function dailyPicksRefreshDeadline(
+  picks: Pick<DailyPicks, 'refreshAt' | 'secondsUntilRefresh'>,
+  receivedAtMs: number,
+): number | null {
+  if (picks.refreshAt) {
+    const at = Date.parse(picks.refreshAt);
+    if (!Number.isNaN(at)) return at;
+  }
+  if (picks.secondsUntilRefresh !== null) return receivedAtMs + picks.secondsUntilRefresh * 1000;
+  return null;
+}
+
+export interface DailyPicksStats {
+  generatedToday: number | null;
+  totalPicks: number | null;
+  usersWithPicks: number | null;
+  acted: number | null;
+  likes: number | null;
+  superLikes: number | null;
+  passes: number | null;
+  matches: number | null;
+  /** Ratio 0-1 (API may send a percent; normalized). */
+  actionRate: number | null;
+  /** Share of liked picks that matched, ratio 0-1. Null when absent. */
+  matchRate: number | null;
+  limit: number | null;
+}
+
+/** GET /admin/daily-picks/stats — every field optional, absent stays null. */
+export function normalizeDailyPicksStats(payload: unknown): DailyPicksStats {
+  const r = unwrap(payload, 'stats', 'dailyPicks');
+  const groups = ['today', 'totals', 'actions'];
+  // Live API: {totalPicksToday, totalPicks, uniqueUsersToday,
+  // actionsToday:{LIKE,SUPER_LIKE,PASS,pending}, matchesFromPicksToday,
+  // matchRateToday, limit}. Flat aliases are tolerated too.
+  const today = asRecord(r.actionsToday);
+  const fromToday = (key: string): number | null =>
+    typeof today[key] === 'number' && Number.isFinite(today[key]) ? (today[key] as number) : null;
+  const likes = pickNumber(r, ['likes', 'likeCount', 'totalLikes'], groups) ?? fromToday('LIKE');
+  const superLikes =
+    pickNumber(r, ['superLikes', 'superLikeCount', 'totalSuperLikes'], groups) ??
+    fromToday('SUPER_LIKE');
+  const passes = pickNumber(r, ['passes', 'passCount', 'totalPasses'], groups) ?? fromToday('PASS');
+  const actedParts = [likes, superLikes, passes].filter((v): v is number => v !== null);
+  let actionRate = pickNumber(r, ['actionRate', 'actedRate', 'engagementRate'], groups);
+  if (actionRate !== null && actionRate > 1) actionRate /= 100;
+  let matchRate = pickNumber(r, ['matchRateToday', 'matchRate'], groups);
+  if (matchRate !== null && matchRate > 1) matchRate /= 100;
+  return {
+    generatedToday: pickNumber(
+      r,
+      ['generatedToday', 'totalPicksToday', 'picksGeneratedToday', 'picksToday', 'todayPicks'],
+      groups,
+    ),
+    totalPicks: pickNumber(r, ['totalPicks', 'picks', 'generated', 'totalGenerated'], groups),
+    usersWithPicks: pickNumber(
+      r,
+      ['usersWithPicks', 'uniqueUsersToday', 'usersToday', 'activeUsers', 'users'],
+      groups,
+    ),
+    acted:
+      pickNumber(r, ['acted', 'actedCount', 'totalActions'], groups) ??
+      (actedParts.length ? actedParts.reduce((sum, v) => sum + v, 0) : null),
+    likes,
+    superLikes,
+    passes,
+    matches: pickNumber(
+      r,
+      ['matchesFromPicksToday', 'matches', 'matchCount', 'totalMatches'],
+      groups,
+    ),
+    actionRate: actionRate === null ? null : Math.max(0, Math.min(1, actionRate)),
+    matchRate: matchRate === null ? null : Math.max(0, Math.min(1, matchRate)),
+    limit: pickNumber(r, ['limit', 'dailyPicksLimit', 'dailyLimit'], groups),
+  };
+}
+
 function normalizePublicUser(v: unknown): PublicUser {
   const r = asRecord(v);
   const photos = asStringArray(r.photos);
@@ -403,8 +612,55 @@ export interface BetaSettings {
   inviteOnly: boolean;
   /** False = admin closed new registrations. Defaults true on old APIs. */
   registrationOpen: boolean;
+  /** Daily Picks per user per day. Null when the API does not send it yet. */
+  dailyPicksLimit: number | null;
+  /** Temporary maintenance notice. Defaults false on old APIs. */
+  maintenanceMode: boolean;
+  maintenanceMessageMy: string;
+  maintenanceMessageEn: string;
   currentUsers: number | null;
   spotsRemaining: number | null;
+}
+
+export interface MaintenanceStatus {
+  maintenanceMode: boolean;
+  messageMy: string;
+  messageEn: string;
+}
+
+export function normalizeMaintenanceStatus(payload: unknown): MaintenanceStatus {
+  const r = unwrap(payload, 'maintenance', 'status');
+  return {
+    maintenanceMode: r.maintenanceMode === true || r.maintenanceMode === 'true',
+    messageMy:
+      typeof r.messageMy === 'string'
+        ? r.messageMy
+        : typeof r.maintenanceMessageMy === 'string'
+          ? r.maintenanceMessageMy
+          : '',
+    messageEn:
+      typeof r.messageEn === 'string'
+        ? r.messageEn
+        : typeof r.maintenanceMessageEn === 'string'
+          ? r.maintenanceMessageEn
+          : '',
+  };
+}
+
+/** True for the backend 503 { code: 'MAINTENANCE' } rejection. */
+export function isMaintenanceError(err: unknown): err is ApiError {
+  return err instanceof ApiError && err.status === 503 && err.code === 'MAINTENANCE';
+}
+
+/** Notice texts carried by a MAINTENANCE error body, if present. */
+export function maintenanceMessagesFromError(
+  err: unknown,
+): { messageMy: string; messageEn: string } | null {
+  if (!isMaintenanceError(err)) return null;
+  const body = asRecord(err.body);
+  const messageMy = typeof body.messageMy === 'string' ? body.messageMy : '';
+  const messageEn = typeof body.messageEn === 'string' ? body.messageEn : '';
+  return messageMy || messageEn ? { messageMy, messageEn } : null;
 }
 
 export interface AdminHealthCheck {
@@ -568,6 +824,15 @@ export function normalizeBetaSettings(payload: unknown): BetaSettings {
     maxUsers: typeof max === 'number' && Number.isFinite(max) && max > 0 ? max : null,
     inviteOnly: r.inviteOnly === true || r.inviteOnly === 'true',
     registrationOpen: !(r.registrationOpen === false || r.registrationOpen === 'false'),
+    dailyPicksLimit:
+      typeof r.dailyPicksLimit === 'number' &&
+      Number.isFinite(r.dailyPicksLimit) &&
+      r.dailyPicksLimit > 0
+        ? r.dailyPicksLimit
+        : null,
+    maintenanceMode: r.maintenanceMode === true || r.maintenanceMode === 'true',
+    maintenanceMessageMy: typeof r.maintenanceMessageMy === 'string' ? r.maintenanceMessageMy : '',
+    maintenanceMessageEn: typeof r.maintenanceMessageEn === 'string' ? r.maintenanceMessageEn : '',
     currentUsers: typeof r.currentUsers === 'number' ? r.currentUsers : null,
     spotsRemaining: typeof r.spotsRemaining === 'number' ? r.spotsRemaining : null,
   };
@@ -995,6 +1260,25 @@ export class ApiClient {
     };
   }
 
+  // ---- Daily Picks ----
+
+  async dailyPicks(): Promise<DailyPicks> {
+    return normalizeDailyPicks(await this.request<unknown>('/daily-picks'));
+  }
+
+  async dailyPickAction(pickId: string, action: DailyPickAction): Promise<DailyPickActionResult> {
+    const res = await this.request<unknown>(`/daily-picks/${encodeURIComponent(pickId)}/action`, {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    });
+    return normalizeDailyPickActionResult(res, action);
+  }
+
+  /** Admin Daily Picks stats (GET /admin/daily-picks/stats). */
+  async adminDailyPicksStats(): Promise<DailyPicksStats> {
+    return normalizeDailyPicksStats(await this.request<unknown>('/admin/daily-picks/stats'));
+  }
+
   async matches(): Promise<Match[]> {
     return normalizeMatches(await this.request<unknown>('/matches'));
   }
@@ -1104,6 +1388,11 @@ export class ApiClient {
     }
   }
 
+  /** Public maintenance status (flag + notice texts). */
+  async maintenanceStatus(): Promise<MaintenanceStatus> {
+    return normalizeMaintenanceStatus(await this.request<unknown>('/maintenance/status'));
+  }
+
   async adminBetaSettings(): Promise<BetaSettings> {
     return normalizeBetaSettings(await this.adminRequest<unknown>('beta-settings'));
   }
@@ -1112,6 +1401,10 @@ export class ApiClient {
     maxUsers: number | null;
     inviteOnly: boolean;
     registrationOpen?: boolean;
+    dailyPicksLimit?: number;
+    maintenanceMode?: boolean;
+    maintenanceMessageMy?: string;
+    maintenanceMessageEn?: string;
   }): Promise<BetaSettings> {
     return normalizeBetaSettings(
       await this.adminRequest<unknown>('beta-settings', {
@@ -1122,6 +1415,19 @@ export class ApiClient {
           inviteOnly: settings.inviteOnly,
           ...(settings.registrationOpen !== undefined
             ? { registrationOpen: settings.registrationOpen }
+            : {}),
+          // Only sent when the admin set it, so older APIs never see it.
+          ...(settings.dailyPicksLimit !== undefined
+            ? { dailyPicksLimit: settings.dailyPicksLimit }
+            : {}),
+          ...(settings.maintenanceMode !== undefined
+            ? { maintenanceMode: settings.maintenanceMode }
+            : {}),
+          ...(settings.maintenanceMessageMy !== undefined
+            ? { maintenanceMessageMy: settings.maintenanceMessageMy }
+            : {}),
+          ...(settings.maintenanceMessageEn !== undefined
+            ? { maintenanceMessageEn: settings.maintenanceMessageEn }
             : {}),
         }),
       }),

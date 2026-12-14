@@ -66,6 +66,157 @@ export interface FeedbackInput {
   rating?: number;
 }
 
+// ---- Daily Picks (GET /daily-picks, POST /daily-picks/:id/action) -----------
+
+export type DailyPickAction = 'LIKE' | 'SUPER_LIKE' | 'PASS';
+
+export interface DailyPickCandidate {
+  userId: string;
+  displayName: string | null;
+  age: number | null;
+  bio: string | null;
+  gender: string | null;
+  city: string | null;
+  countryCode: string | null;
+  interests: string[];
+  photoUrl: string | null;
+  photos: string[];
+}
+
+export interface DailyPick {
+  id: string;
+  candidate: DailyPickCandidate;
+  score: number | null;
+  action: DailyPickAction | null;
+}
+
+export interface DailyPicks {
+  dateKey: string | null;
+  refreshAt: string | null;
+  secondsUntilRefresh: number | null;
+  limit: number | null;
+  picks: DailyPick[];
+}
+
+export interface DailyPickActionResult {
+  pick: DailyPick | null;
+  action: DailyPickAction | null;
+  matched: boolean;
+  matchId: string | null;
+  conversationId: string | null;
+}
+
+type Raw = Record<string, unknown>;
+const asRecord = (v: unknown): Raw => (v && typeof v === 'object' ? (v as Raw) : {});
+const asString = (v: unknown): string | null =>
+  typeof v === 'string' && v.trim() ? v : typeof v === 'number' ? String(v) : null;
+const asStringArray = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && Boolean(x.trim())) : [];
+
+export function normalizeDailyPickAction(v: unknown): DailyPickAction | null {
+  if (typeof v !== 'string') return null;
+  const key = v
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, '_');
+  if (key === 'LIKE') return 'LIKE';
+  if (key === 'SUPER_LIKE' || key === 'SUPERLIKE') return 'SUPER_LIKE';
+  if (key === 'PASS') return 'PASS';
+  return null;
+}
+
+function normalizeDailyPick(v: unknown): DailyPick | null {
+  const r = asRecord(v);
+  const c = asRecord(r.candidate ?? r.profile ?? r.user ?? r);
+  const photos = asStringArray(c.photos);
+  const photoUrl = asString(c.photoUrl) ?? photos[0] ?? null;
+  const candidate: DailyPickCandidate = {
+    userId: asString(c.userId) ?? asString(c.id) ?? '',
+    displayName: asString(c.displayName),
+    age: typeof c.age === 'number' && c.age > 0 ? c.age : null,
+    bio: asString(c.bio),
+    gender: asString(c.gender),
+    city: asString(c.city),
+    countryCode: asString(c.countryCode),
+    interests: asStringArray(c.interests),
+    photoUrl,
+    photos: photos.length ? photos : photoUrl ? [photoUrl] : [],
+  };
+  const id = asString(r.id) ?? asString(r.pickId) ?? '';
+  if (!id && !candidate.userId) return null;
+  return {
+    id: id || candidate.userId,
+    candidate,
+    score: typeof r.score === 'number' && Number.isFinite(r.score) ? r.score : null,
+    action: normalizeDailyPickAction(r.action ?? r.status),
+  };
+}
+
+/** GET /daily-picks -> {dateKey, refreshAt, secondsUntilRefresh, limit, picks}. */
+export function normalizeDailyPicks(payload: unknown): DailyPicks {
+  const root = asRecord(payload);
+  const r =
+    root.dailyPicks && typeof root.dailyPicks === 'object'
+      ? asRecord(root.dailyPicks)
+      : root.data && typeof root.data === 'object' && !Array.isArray(root.data)
+        ? asRecord(root.data)
+        : root;
+  const rawPicks = Array.isArray(r.picks)
+    ? r.picks
+    : Array.isArray(payload)
+      ? payload
+      : Array.isArray(r.items)
+        ? r.items
+        : [];
+  const seconds = r.secondsUntilRefresh ?? r.refreshInSeconds ?? r.secondsToRefresh;
+  const limit = r.limit ?? r.dailyLimit ?? r.dailyPicksLimit;
+  return {
+    dateKey: asString(r.dateKey) ?? asString(r.date),
+    refreshAt: asString(r.refreshAt) ?? asString(r.nextRefreshAt) ?? asString(r.refreshesAt),
+    secondsUntilRefresh:
+      typeof seconds === 'number' && Number.isFinite(seconds) ? Math.max(0, seconds) : null,
+    limit: typeof limit === 'number' && Number.isFinite(limit) && limit > 0 ? limit : null,
+    picks: rawPicks.map(normalizeDailyPick).filter((p): p is DailyPick => p !== null),
+  };
+}
+
+/** POST action response, defensively: updated pick and/or match info. */
+export function normalizeDailyPickActionResult(
+  payload: unknown,
+  fallbackAction?: DailyPickAction,
+): DailyPickActionResult {
+  const root = asRecord(payload);
+  const r =
+    root.result && typeof root.result === 'object'
+      ? asRecord(root.result)
+      : root.data && typeof root.data === 'object' && !Array.isArray(root.data)
+        ? asRecord(root.data)
+        : root;
+  const pick = normalizeDailyPick(r.pick ?? r);
+  const match = asRecord(r.match);
+  const matchId = asString(r.matchId) ?? asString(match.id);
+  return {
+    pick: pick && (r.pick || pick.candidate.userId || pick.action) ? pick : null,
+    action: normalizeDailyPickAction(r.action) ?? pick?.action ?? fallbackAction ?? null,
+    matched: r.matched === true || r.isMatch === true || Boolean(matchId),
+    matchId,
+    conversationId:
+      asString(r.conversationId) ??
+      asString(match.conversationId) ??
+      asString(asRecord(r.conversation).id),
+  };
+}
+
+/** Split a countdown into whole hours/minutes/seconds (clamped at zero). */
+export function splitCountdown(totalSeconds: number): {
+  hours: number;
+  minutes: number;
+  seconds: number;
+} {
+  const s = Math.max(0, Math.floor(Number.isFinite(totalSeconds) ? totalSeconds : 0));
+  return { hours: Math.floor(s / 3600), minutes: Math.floor((s % 3600) / 60), seconds: s % 60 };
+}
+
 export interface RegisterInput {
   email: string;
   password: string;
@@ -322,6 +473,34 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
     );
   }
 
+  /** Authenticated request with one refresh-rotation retry on 401. */
+  async function authedRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+    try {
+      return await request<T>(path, init, { auth: true });
+    } catch (err) {
+      if (err instanceof AuthError && err.status === 401 && storage()?.getItem(REFRESH_KEY)) {
+        await refresh();
+        return request<T>(path, init, { auth: true });
+      }
+      throw err;
+    }
+  }
+
+  async function dailyPicks(): Promise<DailyPicks> {
+    return normalizeDailyPicks(await authedRequest<unknown>('/daily-picks'));
+  }
+
+  async function dailyPickAction(
+    pickId: string,
+    action: DailyPickAction,
+  ): Promise<DailyPickActionResult> {
+    const res = await authedRequest<unknown>(`/daily-picks/${encodeURIComponent(pickId)}/action`, {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    });
+    return normalizeDailyPickActionResult(res, action);
+  }
+
   return {
     login,
     register,
@@ -330,6 +509,8 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
     restore,
     logout,
     submitFeedback,
+    dailyPicks,
+    dailyPickAction,
     clearSession,
     getAccessToken: () => accessToken,
     getUser: () => user,

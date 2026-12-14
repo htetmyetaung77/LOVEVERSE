@@ -12,6 +12,12 @@ export interface BetaSettingsView {
   maxUsers: number;
   inviteOnly: boolean;
   registrationOpen: boolean;
+  /** Daily Picks per user per Asia/Yangon day (1-20). */
+  dailyPicksLimit: number;
+  /** Temporary maintenance notice (default OFF; admins bypass). */
+  maintenanceMode: boolean;
+  maintenanceMessageMy: string;
+  maintenanceMessageEn: string;
   currentUsers: number;
   /** null when maxUsers is 0 (unlimited). */
   spotsRemaining: number | null;
@@ -19,11 +25,26 @@ export interface BetaSettingsView {
   updatedById: string | null;
 }
 
+export const DEFAULT_MAINTENANCE_MESSAGE_MY =
+  '🔧 LOVEVERSE Bot ကို လက်ရှိ ပြုပြင်ထိန်းသိမ်းနေပါသည်။\n\nပိုမိုကောင်းမွန်သော ဝန်ဆောင်မှုများ ပေးနိုင်ရန် အဆင့်မြှင့်တင်မှုများ ပြုလုပ်နေပါသည်။ ခဏစောင့်ပေးပါနော်။ ပြန်လည်အသုံးပြုနိုင်သည့်အခါ အသိပေးပါမည်။ ❤️';
+export const DEFAULT_MAINTENANCE_MESSAGE_EN =
+  "🔧 LOVEVERSE Bot is currently under maintenance.\n\nWe're working to improve your experience. Please check back soon. Thank you for your patience! ❤️";
+
+export interface MaintenanceStatus {
+  maintenanceMode: boolean;
+  messageMy: string;
+  messageEn: string;
+}
+
+export const isAdminRole = (role: string | null | undefined): boolean =>
+  role === 'ADMIN' || role === 'SUPER_ADMIN';
+
 export const BETA_ERROR_CODES = {
   BETA_FULL: 'BETA_FULL',
   INVITE_ONLY: 'INVITE_ONLY',
   INVALID_REFERRAL_CODE: 'INVALID_REFERRAL_CODE',
   REGISTRATION_CLOSED: 'REGISTRATION_CLOSED',
+  MAINTENANCE: 'MAINTENANCE',
 } as const;
 
 /**
@@ -73,6 +94,10 @@ export class BetaSettingsService {
       maxUsers: settings.maxUsers,
       inviteOnly: settings.inviteOnly,
       registrationOpen: settings.registrationOpen,
+      dailyPicksLimit: settings.dailyPicksLimit,
+      maintenanceMode: settings.maintenanceMode,
+      maintenanceMessageMy: settings.maintenanceMessageMy,
+      maintenanceMessageEn: settings.maintenanceMessageEn,
       currentUsers,
       spotsRemaining: settings.maxUsers > 0 ? Math.max(0, settings.maxUsers - currentUsers) : null,
       updatedAt: settings.updatedAt,
@@ -82,7 +107,15 @@ export class BetaSettingsService {
 
   async update(
     adminId: string,
-    patch: { maxUsers?: number; inviteOnly?: boolean; registrationOpen?: boolean },
+    patch: {
+      maxUsers?: number;
+      inviteOnly?: boolean;
+      registrationOpen?: boolean;
+      dailyPicksLimit?: number;
+      maintenanceMode?: boolean;
+      maintenanceMessageMy?: string;
+      maintenanceMessageEn?: string;
+    },
   ): Promise<BetaSettingsView> {
     await this.getSettings();
     await this.prisma.betaSettings.update({
@@ -92,6 +125,14 @@ export class BetaSettingsService {
         ...(patch.inviteOnly !== undefined ? { inviteOnly: patch.inviteOnly } : {}),
         ...(patch.registrationOpen !== undefined
           ? { registrationOpen: patch.registrationOpen }
+          : {}),
+        ...(patch.dailyPicksLimit !== undefined ? { dailyPicksLimit: patch.dailyPicksLimit } : {}),
+        ...(patch.maintenanceMode !== undefined ? { maintenanceMode: patch.maintenanceMode } : {}),
+        ...(patch.maintenanceMessageMy !== undefined
+          ? { maintenanceMessageMy: patch.maintenanceMessageMy.trim() }
+          : {}),
+        ...(patch.maintenanceMessageEn !== undefined
+          ? { maintenanceMessageEn: patch.maintenanceMessageEn.trim() }
           : {}),
         updatedById: adminId,
       },
@@ -106,9 +147,78 @@ export class BetaSettingsService {
         ...(patch.registrationOpen !== undefined
           ? { registrationOpen: patch.registrationOpen }
           : {}),
+        ...(patch.dailyPicksLimit !== undefined ? { dailyPicksLimit: patch.dailyPicksLimit } : {}),
+        ...(patch.maintenanceMode !== undefined ? { maintenanceMode: patch.maintenanceMode } : {}),
+        // Message bodies stay out of the audit trail (flags only).
+        ...(patch.maintenanceMessageMy !== undefined ? { maintenanceMessageMyUpdated: true } : {}),
+        ...(patch.maintenanceMessageEn !== undefined ? { maintenanceMessageEnUpdated: true } : {}),
       },
     );
     return this.view();
+  }
+
+  /** Current maintenance status (public-safe: flag + notice texts). */
+  async maintenanceStatus(db: DbClient = this.prisma): Promise<MaintenanceStatus> {
+    const settings = await this.getSettings(db);
+    return {
+      maintenanceMode: settings.maintenanceMode,
+      messageMy: settings.maintenanceMessageMy?.trim() || DEFAULT_MAINTENANCE_MESSAGE_MY,
+      messageEn: settings.maintenanceMessageEn?.trim() || DEFAULT_MAINTENANCE_MESSAGE_EN,
+    };
+  }
+
+  /** Coded 503 exception carrying both notice texts for clients. */
+  maintenanceException(status: MaintenanceStatus): HttpException {
+    return new HttpException(
+      {
+        code: BETA_ERROR_CODES.MAINTENANCE,
+        message: status.messageEn,
+        messageMy: status.messageMy,
+        messageEn: status.messageEn,
+        maintenanceMode: true,
+      },
+      HttpStatus.SERVICE_UNAVAILABLE,
+    );
+  }
+
+  /**
+   * Backend maintenance enforcement for an account role: throws 503
+   * MAINTENANCE when maintenance is ON and the role is not admin.
+   * `exempt` covers ADMIN_TELEGRAM_IDS before an account/role exists.
+   */
+  async assertNotMaintenance(
+    role: string | null | undefined,
+    opts: { exempt?: boolean; db?: DbClient } = {},
+  ): Promise<void> {
+    if (opts.exempt || isAdminRole(role)) return;
+    const status = await this.maintenanceStatus(opts.db);
+    if (status.maintenanceMode) throw this.maintenanceException(status);
+  }
+
+  /** ADMIN_TELEGRAM_IDS env list (comma-separated numeric ids). */
+  isAdminTelegramId(telegramId: number | bigint): boolean {
+    const raw =
+      this.config.get<string>('ADMIN_TELEGRAM_IDS') ?? process.env.ADMIN_TELEGRAM_IDS ?? '';
+    return raw
+      .split(',')
+      .map((v) => v.trim())
+      .filter(Boolean)
+      .includes(String(telegramId));
+  }
+
+  /**
+   * Maintenance bypass for a Telegram user: env admin id, or a linked
+   * active account with ADMIN/SUPER_ADMIN role.
+   */
+  async isMaintenanceBypassTelegram(telegramId: bigint): Promise<boolean> {
+    if (this.isAdminTelegramId(telegramId)) return true;
+    const link = await this.prisma.telegramAccount.findUnique({
+      where: { telegramId },
+      include: { user: { select: { role: true, deletedAt: true, isBanned: true } } },
+    });
+    return Boolean(
+      link && !link.user.deletedAt && !link.user.isBanned && isAdminRole(link.user.role),
+    );
   }
 
   /**

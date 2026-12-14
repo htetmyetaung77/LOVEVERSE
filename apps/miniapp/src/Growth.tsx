@@ -15,6 +15,7 @@ import {
   type AuditLogEntry,
   type BetaSettings,
   type BetaStats,
+  type DailyPicksStats,
   type FeedbackCategory,
   type InviteInfo,
   type ModerationFlags,
@@ -1075,6 +1076,8 @@ export function AdminBetaView({
   const [feedback, setFeedback] = useState<AdminFeedback | null>(null);
   const [settings, setSettings] = useState<BetaSettings | null>(null);
   const [maxUsersInput, setMaxUsersInput] = useState('');
+  const [dailyLimitInput, setDailyLimitInput] = useState('');
+  const [dailyStats, setDailyStats] = useState<DailyPicksStats | null>(null);
   const [health, setHealth] = useState<AdminHealth | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -1109,6 +1112,7 @@ export function AdminBetaView({
       auditResult,
       rateResult,
       announcementsResult,
+      dailyStatsResult,
     ] = await Promise.allSettled([
       api.adminBetaSettings(),
       api.adminHealth(),
@@ -1117,16 +1121,23 @@ export function AdminBetaView({
       api.adminAuditLogs(),
       api.adminRateLimits(),
       api.adminAnnouncements(),
+      api.adminDailyPicksStats(),
     ]);
     setQueue(queueResult.status === 'fulfilled' ? queueResult.value : null);
     setFlags(flagsResult.status === 'fulfilled' ? flagsResult.value : null);
     setAuditLogs(auditResult.status === 'fulfilled' ? auditResult.value : null);
     setRateLimits(rateResult.status === 'fulfilled' ? rateResult.value : null);
     setAnnouncements(announcementsResult.status === 'fulfilled' ? announcementsResult.value : null);
+    setDailyStats(dailyStatsResult.status === 'fulfilled' ? dailyStatsResult.value : null);
     if (settingsResult.status === 'fulfilled') {
       setSettings(settingsResult.value);
       setMaxUsersInput(
         settingsResult.value.maxUsers === null ? '' : String(settingsResult.value.maxUsers),
+      );
+      setDailyLimitInput(
+        settingsResult.value.dailyPicksLimit === null
+          ? ''
+          : String(settingsResult.value.dailyPicksLimit),
       );
     } else {
       setSettings(null);
@@ -1147,15 +1158,36 @@ export function AdminBetaView({
       notify(tr('app.admin.settingsInvalid'));
       return;
     }
+    const dailyTrimmed = dailyLimitInput.trim();
+    const dailyPicksLimit = dailyTrimmed === '' ? undefined : Number(dailyTrimmed);
+    if (
+      dailyPicksLimit !== undefined &&
+      (!Number.isInteger(dailyPicksLimit) || dailyPicksLimit < 1 || dailyPicksLimit > 20)
+    ) {
+      notify(tr('dailyPicks.admin.limitInvalid'));
+      return;
+    }
+    if (!settings.maintenanceMessageMy.trim() || !settings.maintenanceMessageEn.trim()) {
+      notify(tr('app.admin.maintenanceInvalid'));
+      return;
+    }
     setSavingSettings(true);
     try {
       const saved = await api.updateAdminBetaSettings({
         maxUsers,
         inviteOnly: settings.inviteOnly,
         registrationOpen: settings.registrationOpen,
+        maintenanceMode: settings.maintenanceMode,
+        maintenanceMessageMy: settings.maintenanceMessageMy.trim(),
+        maintenanceMessageEn: settings.maintenanceMessageEn.trim(),
+        ...(dailyPicksLimit !== undefined ? { dailyPicksLimit } : {}),
       });
       setSettings(saved);
       setMaxUsersInput(saved.maxUsers === null ? '' : String(saved.maxUsers));
+      // Keep the typed value if an older API does not echo the limit back.
+      setDailyLimitInput(
+        saved.dailyPicksLimit === null ? dailyTrimmed : String(saved.dailyPicksLimit),
+      );
       notify(tr('app.admin.settingsSaved'));
     } catch {
       notify(tr('app.common.actionFailed'));
@@ -1400,6 +1432,16 @@ export function AdminBetaView({
                   />
                   <span className="muted small">{tr('app.admin.maxUsersHint')}</span>
                 </label>
+                <label className="field">
+                  {tr('dailyPicks.admin.limit')}
+                  <input
+                    inputMode="numeric"
+                    value={dailyLimitInput}
+                    placeholder={tr('dailyPicks.admin.limitPlaceholder')}
+                    onChange={(e) => setDailyLimitInput(e.target.value)}
+                  />
+                  <span className="muted small">{tr('dailyPicks.admin.limitHint')}</span>
+                </label>
                 <ToggleRow
                   title={tr('app.admin.registrationOpen')}
                   body={tr('app.admin.registrationOpenBody')}
@@ -1418,6 +1460,42 @@ export function AdminBetaView({
                     setSettings((prev) => (prev ? { ...prev, inviteOnly: !prev.inviteOnly } : prev))
                   }
                 />
+                <ToggleRow
+                  title={`🔧 ${tr('app.admin.maintenance')}`}
+                  body={tr('app.admin.maintenanceBody')}
+                  checked={settings.maintenanceMode}
+                  onToggle={() =>
+                    setSettings((prev) =>
+                      prev ? { ...prev, maintenanceMode: !prev.maintenanceMode } : prev,
+                    )
+                  }
+                />
+                <label className="field">
+                  {tr('app.admin.maintenanceMessageMy')}
+                  <textarea
+                    rows={4}
+                    maxLength={2000}
+                    value={settings.maintenanceMessageMy}
+                    onChange={(e) =>
+                      setSettings((prev) =>
+                        prev ? { ...prev, maintenanceMessageMy: e.target.value } : prev,
+                      )
+                    }
+                  />
+                </label>
+                <label className="field">
+                  {tr('app.admin.maintenanceMessageEn')}
+                  <textarea
+                    rows={4}
+                    maxLength={2000}
+                    value={settings.maintenanceMessageEn}
+                    onChange={(e) =>
+                      setSettings((prev) =>
+                        prev ? { ...prev, maintenanceMessageEn: e.target.value } : prev,
+                      )
+                    }
+                  />
+                </label>
                 <button
                   className="primary wide"
                   disabled={savingSettings}
@@ -1426,6 +1504,117 @@ export function AdminBetaView({
                   {savingSettings ? tr('app.profile.saving') : tr('app.admin.saveSettings')}
                 </button>
               </>
+            )}
+          </article>
+
+          <article className="card stack">
+            <h3>⭐ {tr('dailyPicks.admin.title')}</h3>
+            {dailyStats === null || Object.values(dailyStats).every((v) => v === null) ? (
+              <p className="muted small">{tr('dailyPicks.admin.unavailable')}</p>
+            ) : (
+              <StatGrid
+                items={[
+                  ...(dailyStats.generatedToday !== null
+                    ? [
+                        {
+                          icon: '⭐',
+                          value: String(dailyStats.generatedToday),
+                          label: tr('dailyPicks.admin.generatedToday'),
+                        },
+                      ]
+                    : []),
+                  ...(dailyStats.usersWithPicks !== null
+                    ? [
+                        {
+                          icon: '👥',
+                          value: String(dailyStats.usersWithPicks),
+                          label: tr('dailyPicks.admin.usersWithPicks'),
+                        },
+                      ]
+                    : []),
+                  ...(dailyStats.totalPicks !== null
+                    ? [
+                        {
+                          icon: '🗂️',
+                          value: String(dailyStats.totalPicks),
+                          label: tr('dailyPicks.admin.totalPicks'),
+                        },
+                      ]
+                    : []),
+                  ...(dailyStats.acted !== null
+                    ? [
+                        {
+                          icon: '👆',
+                          value: String(dailyStats.acted),
+                          label: tr('dailyPicks.admin.acted'),
+                        },
+                      ]
+                    : []),
+                  ...(dailyStats.likes !== null
+                    ? [
+                        {
+                          icon: '♥️',
+                          value: String(dailyStats.likes),
+                          label: tr('dailyPicks.admin.likes'),
+                        },
+                      ]
+                    : []),
+                  ...(dailyStats.superLikes !== null
+                    ? [
+                        {
+                          icon: '★',
+                          value: String(dailyStats.superLikes),
+                          label: tr('dailyPicks.admin.superLikes'),
+                        },
+                      ]
+                    : []),
+                  ...(dailyStats.passes !== null
+                    ? [
+                        {
+                          icon: '✕',
+                          value: String(dailyStats.passes),
+                          label: tr('dailyPicks.admin.passes'),
+                        },
+                      ]
+                    : []),
+                  ...(dailyStats.matches !== null
+                    ? [
+                        {
+                          icon: '💘',
+                          value: String(dailyStats.matches),
+                          label: tr('dailyPicks.admin.matches'),
+                        },
+                      ]
+                    : []),
+                  ...(dailyStats.actionRate !== null
+                    ? [
+                        {
+                          icon: '📈',
+                          value: pct(dailyStats.actionRate),
+                          label: tr('dailyPicks.admin.actionRate'),
+                        },
+                      ]
+                    : []),
+                  ...(dailyStats.matchRate !== null
+                    ? [
+                        {
+                          icon: '💞',
+                          value: pct(dailyStats.matchRate),
+                          label: tr('dailyPicks.admin.matchRate'),
+                        },
+                      ]
+                    : []),
+                  ...(dailyStats.limit !== null
+                    ? [
+                        {
+                          icon: '🔢',
+                          value: String(dailyStats.limit),
+                          label: tr('dailyPicks.admin.limit'),
+                        },
+                      ]
+                    : []),
+                ]}
+              />
             )}
           </article>
 

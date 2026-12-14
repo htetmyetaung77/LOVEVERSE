@@ -3,13 +3,23 @@ import { t } from '@loveverse/i18n';
 import type { Locale } from '@loveverse/shared';
 import {
   ApiError,
+  announcementDismissKey,
+  announcementText,
+  profileCompletionPercent,
+  shouldShowAnnouncement,
   type AdminFeedback,
   type AdminHealth,
+  type Announcement,
+  type AnnouncementInput,
   type ApiClient,
+  type AuditLogEntry,
   type BetaSettings,
   type BetaStats,
   type FeedbackCategory,
   type InviteInfo,
+  type ModerationFlags,
+  type ModerationReport,
+  type RateLimitStats,
   type ReferralStats,
 } from './api';
 import { openTelegramLink } from './telegram';
@@ -439,6 +449,599 @@ export function FeedbackView({
   );
 }
 
+// ---- Announcement banner + profile completion reminder (Discover top) ----
+
+export function AnnouncementBanner({ api, locale }: { api: ApiClient; locale: Locale }) {
+  const tr = trOf(locale);
+  const [announcement, setAnnouncement] = useState<Announcement | null>(null);
+  const [dismissed, setDismissed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .currentAnnouncement()
+      .then((ann) => {
+        if (cancelled || !ann) return;
+        let wasDismissed = false;
+        try {
+          wasDismissed = localStorage.getItem(announcementDismissKey(ann.id)) === '1';
+        } catch {
+          // Storage unavailable (private mode): show it, dismiss is session-only.
+        }
+        if (shouldShowAnnouncement(ann, wasDismissed ? [ann.id] : [])) {
+          setAnnouncement(ann);
+        }
+      })
+      .catch(() => undefined); // 404/offline: no banner, never block Discover.
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
+
+  if (!announcement || dismissed) return null;
+  const { title, body } = announcementText(announcement, locale);
+  if (!title && !body) return null;
+
+  const dismiss = () => {
+    setDismissed(true);
+    try {
+      localStorage.setItem(announcementDismissKey(announcement.id), '1');
+    } catch {
+      // Session-only dismissal is fine.
+    }
+  };
+
+  return (
+    <article className="card announcement-banner" role="status">
+      <span className="announcement-icon" aria-hidden="true">
+        📣
+      </span>
+      <div className="grow left">
+        {title && <strong className="block">{title}</strong>}
+        {body && <p className="muted small announcement-body">{body}</p>}
+      </div>
+      <button
+        className="icon-btn announcement-dismiss"
+        aria-label={tr('app.announcement.dismiss')}
+        onClick={dismiss}
+      >
+        ✕
+      </button>
+    </article>
+  );
+}
+
+export function ProfileCompletionBanner({
+  api,
+  locale,
+  onEdit,
+}: {
+  api: ApiClient;
+  locale: Locale;
+  onEdit: () => void;
+}) {
+  const tr = trOf(locale);
+  const [completion, setCompletion] = useState<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getProfile()
+      .then((profile) => {
+        if (!cancelled) setCompletion(profileCompletionPercent(profile));
+      })
+      .catch((err: unknown) => {
+        // No profile yet = 0% complete; other failures stay hidden.
+        if (!cancelled && err instanceof ApiError && err.status === 404) setCompletion(0);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
+
+  if (completion === null || completion >= 100) return null;
+  return (
+    <article className="card profile-reminder">
+      <span className="announcement-icon" aria-hidden="true">
+        ✨
+      </span>
+      <div className="grow left">
+        <strong className="block">
+          {tr('app.profile.reminderTitle').replace('{percent}', String(completion))}
+        </strong>
+        <p className="muted small announcement-body">{tr('app.profile.reminderBody')}</p>
+        <div
+          className="completion-bar reminder-bar"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={completion}
+          aria-label={tr('app.profile.completion')}
+        >
+          <div className="completion-fill" style={{ width: `${completion}%` }} />
+        </div>
+      </div>
+      <button className="primary reminder-cta" onClick={onEdit}>
+        {tr('app.profile.reminderCta')}
+      </button>
+    </article>
+  );
+}
+
+// ---- Admin sections: trend / moderation / flags / audit / rate / announcements ----
+
+function ToggleRow({
+  title,
+  body,
+  checked,
+  onToggle,
+}: {
+  title: string;
+  body: string;
+  checked: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <div className="settings-row">
+      <div className="grow left">
+        <strong className="block">{title}</strong>
+        <p className="muted small">{body}</p>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={title}
+        className={`toggle${checked ? ' on' : ''}`}
+        onClick={onToggle}
+      >
+        <span className="toggle-knob" />
+      </button>
+    </div>
+  );
+}
+
+function TrendSection({
+  tr,
+  locale,
+  trend,
+}: {
+  tr: Tr;
+  locale: Locale;
+  trend: { date: string; count: number }[];
+}) {
+  const days = trend.slice(-30);
+  const max = Math.max(1, ...days.map((d) => d.count));
+  return (
+    <article className="card stack">
+      <h3>{tr('app.admin.trendTitle')}</h3>
+      {days.length === 0 ? (
+        <p className="muted small">{tr('app.admin.trendEmpty')}</p>
+      ) : (
+        <div className="trend-list">
+          {days.map((day) => (
+            <div key={day.date} className="trend-row">
+              <span className="muted small trend-date">{formatDate(locale, day.date)}</span>
+              <span className="trend-track" aria-hidden="true">
+                <span
+                  className="trend-fill"
+                  style={{ width: `${Math.max(day.count ? 4 : 0, (day.count / max) * 100)}%` }}
+                />
+              </span>
+              <strong className="trend-count">{day.count}</strong>
+            </div>
+          ))}
+        </div>
+      )}
+    </article>
+  );
+}
+
+function reasonLabel(tr: Tr, reason: string): string {
+  const key = `app.safety.reason.${reason.toLowerCase()}`;
+  const label = tr(key);
+  return label === key ? reason : label;
+}
+
+function ModerationSection({
+  tr,
+  locale,
+  queue,
+  busyId,
+  onDismiss,
+  onBanToggle,
+}: {
+  tr: Tr;
+  locale: Locale;
+  queue: ModerationReport[] | null;
+  busyId: string | null;
+  onDismiss: (report: ModerationReport) => void;
+  onBanToggle: (userId: string, displayName: string | null, banned: boolean) => void;
+}) {
+  return (
+    <article className="card stack">
+      <h3>
+        🚩 {tr('app.admin.moderationTitle')}
+        {queue && queue.length > 0 ? ` (${queue.length})` : ''}
+      </h3>
+      {queue === null ? (
+        <p className="muted small">{tr('app.admin.sectionUnavailable')}</p>
+      ) : queue.length === 0 ? (
+        <p className="muted">{tr('app.admin.moderationEmpty')}</p>
+      ) : (
+        queue.map((report) => (
+          <div key={report.id} className="feedback-row">
+            <div className="row center-row">
+              <strong className="grow left ellipsis">
+                {report.reported.displayName ?? report.reported.id ?? '—'}
+              </strong>
+              {report.reported.isBanned && (
+                <span className="status-pill fresh">{tr('app.admin.bannedBadge')}</span>
+              )}
+              <span className="status-pill">{reasonLabel(tr, report.reason)}</span>
+            </div>
+            <p className="muted small">
+              {tr('app.admin.reportedBy').replace('{name}', report.reporter.displayName ?? '—')}
+              {report.createdAt ? ` • ${formatDate(locale, report.createdAt)}` : ''}
+              {report.reportedReportCount > 1
+                ? ` • ${tr('app.admin.reportsCount').replace(
+                    '{count}',
+                    String(report.reportedReportCount),
+                  )}`
+                : ''}
+            </p>
+            {report.details && <p>{report.details}</p>}
+            <div className="row">
+              <button
+                className="ghost grow"
+                disabled={busyId === report.id}
+                onClick={() => onDismiss(report)}
+              >
+                ✓ {tr('app.admin.dismissReport')}
+              </button>
+              {report.reported.id && (
+                <button
+                  className={report.reported.isBanned ? 'ghost grow' : 'danger grow'}
+                  disabled={busyId === report.id}
+                  onClick={() =>
+                    onBanToggle(
+                      report.reported.id,
+                      report.reported.displayName,
+                      report.reported.isBanned,
+                    )
+                  }
+                >
+                  🚫{' '}
+                  {report.reported.isBanned ? tr('app.admin.unbanUser') : tr('app.admin.banUser')}
+                </button>
+              )}
+            </div>
+          </div>
+        ))
+      )}
+    </article>
+  );
+}
+
+function FlagsSection({
+  tr,
+  flags,
+  busyId,
+  onBanToggle,
+}: {
+  tr: Tr;
+  flags: ModerationFlags | null;
+  busyId: string | null;
+  onBanToggle: (userId: string, displayName: string | null, banned: boolean) => void;
+}) {
+  return (
+    <article className="card stack">
+      <h3>🛡️ {tr('app.admin.flagsTitle')}</h3>
+      {flags === null ? (
+        <p className="muted small">{tr('app.admin.sectionUnavailable')}</p>
+      ) : (
+        <>
+          {(flags.rapidRegistrations !== null || flags.newAccountsNoProfile !== null) && (
+            <div className="stat-grid">
+              {flags.rapidRegistrations !== null && (
+                <div className="card stat-card">
+                  <span className="stat-icon">⚡</span>
+                  <strong className="stat-value">{flags.rapidRegistrations}</strong>
+                  <span className="muted small">{tr('app.admin.rapidRegistrations')}</span>
+                </div>
+              )}
+              {flags.newAccountsNoProfile !== null && (
+                <div className="card stat-card">
+                  <span className="stat-icon">👤</span>
+                  <strong className="stat-value">{flags.newAccountsNoProfile}</strong>
+                  <span className="muted small">{tr('app.admin.newAccountsNoProfile')}</span>
+                </div>
+              )}
+            </div>
+          )}
+          {flags.flaggedUsers.length === 0 ? (
+            <p className="muted">{tr('app.admin.flagsEmpty')}</p>
+          ) : (
+            flags.flaggedUsers.map((user) => (
+              <div key={user.id} className="feedback-row">
+                <div className="row center-row">
+                  <strong className="grow left ellipsis">{user.displayName ?? user.id}</strong>
+                  {user.isBanned && (
+                    <span className="status-pill fresh">{tr('app.admin.bannedBadge')}</span>
+                  )}
+                  <span className="status-pill">
+                    {tr('app.admin.reportsCount').replace('{count}', String(user.reportCount))}
+                  </span>
+                </div>
+                {user.reasons.length > 0 && (
+                  <p className="muted small">
+                    {user.reasons.map((r) => reasonLabel(tr, r)).join(' • ')}
+                  </p>
+                )}
+                <button
+                  className={user.isBanned ? 'ghost' : 'danger'}
+                  disabled={busyId === user.id}
+                  onClick={() => onBanToggle(user.id, user.displayName, user.isBanned)}
+                >
+                  🚫 {user.isBanned ? tr('app.admin.unbanUser') : tr('app.admin.banUser')}
+                </button>
+              </div>
+            ))
+          )}
+        </>
+      )}
+    </article>
+  );
+}
+
+function AuditSection({
+  tr,
+  locale,
+  logs,
+}: {
+  tr: Tr;
+  locale: Locale;
+  logs: AuditLogEntry[] | null;
+}) {
+  return (
+    <article className="card stack">
+      <h3>🧾 {tr('app.admin.auditTitle')}</h3>
+      {logs === null ? (
+        <p className="muted small">{tr('app.admin.sectionUnavailable')}</p>
+      ) : logs.length === 0 ? (
+        <p className="muted">{tr('app.admin.auditEmpty')}</p>
+      ) : (
+        logs.slice(0, 20).map((log) => (
+          <div key={log.id} className="health-row">
+            <span className="grow left">
+              <strong>{log.action}</strong>
+              {(log.targetType || log.targetId) && (
+                <span className="muted small block">
+                  {[log.targetType, log.targetId].filter(Boolean).join(' • ')}
+                </span>
+              )}
+              {log.adminLabel && <span className="muted small block">{log.adminLabel}</span>}
+            </span>
+            {log.createdAt && (
+              <span className="muted small">{formatDate(locale, log.createdAt)}</span>
+            )}
+          </div>
+        ))
+      )}
+    </article>
+  );
+}
+
+function RateLimitSection({
+  tr,
+  locale,
+  rate,
+}: {
+  tr: Tr;
+  locale: Locale;
+  rate: RateLimitStats | null;
+}) {
+  return (
+    <article className="card stack">
+      <h3>⏱️ {tr('app.admin.rateTitle')}</h3>
+      {rate === null ? (
+        <p className="muted small">{tr('app.admin.sectionUnavailable')}</p>
+      ) : (
+        <>
+          <p>
+            <strong>{rate.total429}</strong>{' '}
+            <span className="muted small">{tr('app.admin.rateTotal')}</span>
+            {rate.since && (
+              <span className="muted small block">
+                {tr('app.admin.rateSince').replace('{date}', formatDate(locale, rate.since))}
+              </span>
+            )}
+          </p>
+          {rate.byRoute.length === 0 ? (
+            <p className="muted">{tr('app.admin.rateEmpty')}</p>
+          ) : (
+            rate.byRoute.slice(0, 15).map((entry) => (
+              <div key={entry.route} className="health-row">
+                <span className="grow left ellipsis">{entry.route}</span>
+                <strong>{entry.count}</strong>
+              </div>
+            ))
+          )}
+        </>
+      )}
+    </article>
+  );
+}
+
+const EMPTY_ANNOUNCEMENT_FORM: AnnouncementInput = {
+  titleMy: '',
+  bodyMy: '',
+  titleEn: '',
+  bodyEn: '',
+  published: false,
+};
+
+function AnnouncementManager({
+  api,
+  locale,
+  notify,
+  items,
+  onChange,
+}: {
+  api: ApiClient;
+  locale: Locale;
+  notify: (msg: string) => void;
+  items: Announcement[] | null;
+  onChange: (items: Announcement[]) => void;
+}) {
+  const tr = trOf(locale);
+  const [form, setForm] = useState<AnnouncementInput>(EMPTY_ANNOUNCEMENT_FORM);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const set = (key: keyof AnnouncementInput) => (e: { target: { value: string } }) =>
+    setForm((prev) => ({ ...prev, [key]: e.target.value }));
+
+  const reset = () => {
+    setForm(EMPTY_ANNOUNCEMENT_FORM);
+    setEditingId(null);
+  };
+
+  const reload = async () => {
+    try {
+      onChange(await api.adminAnnouncements());
+    } catch {
+      // Keep the current list; the save/delete already succeeded or failed loudly.
+    }
+  };
+
+  const submit = async () => {
+    const input: AnnouncementInput = {
+      titleMy: form.titleMy.trim(),
+      bodyMy: form.bodyMy.trim(),
+      titleEn: form.titleEn.trim(),
+      bodyEn: form.bodyEn.trim(),
+      published: form.published,
+    };
+    if (!((input.titleMy && input.bodyMy) || (input.titleEn && input.bodyEn))) {
+      notify(tr('app.admin.announceRequired'));
+      return;
+    }
+    setBusy(true);
+    try {
+      if (editingId) await api.updateAnnouncement(editingId, input);
+      else await api.createAnnouncement(input);
+      notify(tr('app.admin.announceSaved'));
+      reset();
+      await reload();
+    } catch {
+      notify(tr('app.common.actionFailed'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (ann: Announcement) => {
+    if (!window.confirm(tr('app.admin.confirmDeleteAnnouncement'))) return;
+    setBusy(true);
+    try {
+      await api.deleteAnnouncement(ann.id);
+      notify(tr('app.admin.announceDeleted'));
+      if (editingId === ann.id) reset();
+      onChange((items ?? []).filter((a) => a.id !== ann.id));
+    } catch {
+      notify(tr('app.common.actionFailed'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const startEdit = (ann: Announcement) => {
+    setEditingId(ann.id);
+    setForm({
+      titleMy: ann.titleMy ?? '',
+      bodyMy: ann.bodyMy ?? '',
+      titleEn: ann.titleEn ?? '',
+      bodyEn: ann.bodyEn ?? '',
+      published: ann.published,
+    });
+  };
+
+  return (
+    <article className="card stack">
+      <h3>📣 {tr('app.admin.announceTitle')}</h3>
+      {items === null ? (
+        <p className="muted small">{tr('app.admin.sectionUnavailable')}</p>
+      ) : (
+        <>
+          {items.length === 0 ? (
+            <p className="muted">{tr('app.admin.announceEmpty')}</p>
+          ) : (
+            items.map((ann) => {
+              const text = announcementText(ann, locale);
+              return (
+                <div key={ann.id} className="feedback-row">
+                  <div className="row center-row">
+                    <strong className="grow left ellipsis">{text.title || '—'}</strong>
+                    <span className={`status-pill${ann.published ? ' fresh' : ''}`}>
+                      {ann.published ? tr('app.admin.announceLive') : tr('app.admin.announceDraft')}
+                    </span>
+                  </div>
+                  {text.body && <p className="muted small">{text.body}</p>}
+                  <div className="row">
+                    <button className="ghost grow" disabled={busy} onClick={() => startEdit(ann)}>
+                      ✏️ {tr('app.admin.announceEdit')}
+                    </button>
+                    <button
+                      className="ghost danger-outline grow"
+                      disabled={busy}
+                      onClick={() => void remove(ann)}
+                    >
+                      🗑️ {tr('app.admin.announceDelete')}
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+          <label className="field">
+            {tr('app.admin.announceTitleMy')}
+            <input maxLength={200} value={form.titleMy} onChange={set('titleMy')} />
+          </label>
+          <label className="field">
+            {tr('app.admin.announceBodyMy')}
+            <textarea rows={3} maxLength={1000} value={form.bodyMy} onChange={set('bodyMy')} />
+          </label>
+          <label className="field">
+            {tr('app.admin.announceTitleEn')}
+            <input maxLength={200} value={form.titleEn} onChange={set('titleEn')} />
+          </label>
+          <label className="field">
+            {tr('app.admin.announceBodyEn')}
+            <textarea rows={3} maxLength={1000} value={form.bodyEn} onChange={set('bodyEn')} />
+          </label>
+          <ToggleRow
+            title={tr('app.admin.announcePublished')}
+            body={tr('app.admin.announceLive')}
+            checked={form.published}
+            onToggle={() => setForm((prev) => ({ ...prev, published: !prev.published }))}
+          />
+          <div className="row">
+            {editingId && (
+              <button className="ghost grow" disabled={busy} onClick={reset}>
+                {tr('app.common.cancel')}
+              </button>
+            )}
+            <button className="primary grow" disabled={busy} onClick={() => void submit()}>
+              {editingId ? tr('app.admin.announceSave') : tr('app.admin.announceCreate')}
+            </button>
+          </div>
+        </>
+      )}
+    </article>
+  );
+}
+
 // ---- Admin beta dashboard (admin role only; API enforces too) ----
 
 const HEALTH_OK = ['ok', 'up', 'healthy', 'pass', 'passing', 'operational'];
@@ -477,6 +1080,12 @@ export function AdminBetaView({
   const [error, setError] = useState(false);
   const [marking, setMarking] = useState<string | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [queue, setQueue] = useState<ModerationReport[] | null>(null);
+  const [flags, setFlags] = useState<ModerationFlags | null>(null);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[] | null>(null);
+  const [rateLimits, setRateLimits] = useState<RateLimitStats | null>(null);
+  const [announcements, setAnnouncements] = useState<Announcement[] | null>(null);
+  const [moderating, setModerating] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -492,10 +1101,28 @@ export function AdminBetaView({
     }
     // Beta settings + health are newer endpoints: load them defensively so
     // a missing/failed one never breaks the rest of the dashboard.
-    const [settingsResult, healthResult] = await Promise.allSettled([
+    const [
+      settingsResult,
+      healthResult,
+      queueResult,
+      flagsResult,
+      auditResult,
+      rateResult,
+      announcementsResult,
+    ] = await Promise.allSettled([
       api.adminBetaSettings(),
       api.adminHealth(),
+      api.adminModerationQueue(),
+      api.adminModerationFlags(),
+      api.adminAuditLogs(),
+      api.adminRateLimits(),
+      api.adminAnnouncements(),
     ]);
+    setQueue(queueResult.status === 'fulfilled' ? queueResult.value : null);
+    setFlags(flagsResult.status === 'fulfilled' ? flagsResult.value : null);
+    setAuditLogs(auditResult.status === 'fulfilled' ? auditResult.value : null);
+    setRateLimits(rateResult.status === 'fulfilled' ? rateResult.value : null);
+    setAnnouncements(announcementsResult.status === 'fulfilled' ? announcementsResult.value : null);
     if (settingsResult.status === 'fulfilled') {
       setSettings(settingsResult.value);
       setMaxUsersInput(
@@ -525,6 +1152,7 @@ export function AdminBetaView({
       const saved = await api.updateAdminBetaSettings({
         maxUsers,
         inviteOnly: settings.inviteOnly,
+        registrationOpen: settings.registrationOpen,
       });
       setSettings(saved);
       setMaxUsersInput(saved.maxUsers === null ? '' : String(saved.maxUsers));
@@ -559,6 +1187,60 @@ export function AdminBetaView({
       notify(tr('app.common.actionFailed'));
     } finally {
       setMarking(null);
+    }
+  };
+
+  const dismissReport = async (report: ModerationReport) => {
+    setModerating(report.id);
+    try {
+      await api.dismissReport(report.id);
+      setQueue((prev) => (prev ? prev.filter((r) => r.id !== report.id) : prev));
+      setStats((prev) =>
+        prev ? { ...prev, reportsOpen: Math.max(0, prev.reportsOpen - 1) } : prev,
+      );
+      notify(tr('app.admin.reportDismissed'));
+    } catch {
+      notify(tr('app.common.actionFailed'));
+    } finally {
+      setModerating(null);
+    }
+  };
+
+  const banToggle = async (userId: string, displayName: string | null, banned: boolean) => {
+    if (
+      !banned &&
+      !window.confirm(tr('app.admin.confirmBan').replace('{name}', displayName ?? userId))
+    ) {
+      return;
+    }
+    setModerating(userId);
+    try {
+      if (banned) await api.unbanUser(userId);
+      else await api.banUser(userId);
+      setQueue((prev) =>
+        prev
+          ? prev.map((r) =>
+              r.reported.id === userId
+                ? { ...r, reported: { ...r.reported, isBanned: !banned } }
+                : r,
+            )
+          : prev,
+      );
+      setFlags((prev) =>
+        prev
+          ? {
+              ...prev,
+              flaggedUsers: prev.flaggedUsers.map((u) =>
+                u.id === userId ? { ...u, isBanned: !banned } : u,
+              ),
+            }
+          : prev,
+      );
+      notify(tr(banned ? 'app.admin.userUnbanned' : 'app.admin.userBanned'));
+    } catch {
+      notify(tr('app.common.actionFailed'));
+    } finally {
+      setModerating(null);
     }
   };
 
@@ -608,6 +1290,27 @@ export function AdminBetaView({
                 : []),
               { icon: '☀️', value: String(stats.dau), label: tr('app.admin.dau') },
               { icon: '📅', value: String(stats.wau), label: tr('app.admin.wau') },
+              ...(stats.mau !== null
+                ? [{ icon: '🌙', value: String(stats.mau), label: tr('app.admin.mau') }]
+                : []),
+              ...(stats.retention?.d1
+                ? [
+                    {
+                      icon: '🔁',
+                      value: `${pct(stats.retention.d1.rate)} (${stats.retention.d1.retained}/${stats.retention.d1.cohort})`,
+                      label: tr('app.admin.retentionD1'),
+                    },
+                  ]
+                : []),
+              ...(stats.retention?.d7
+                ? [
+                    {
+                      icon: '🔂',
+                      value: `${pct(stats.retention.d7.rate)} (${stats.retention.d7.retained}/${stats.retention.d7.cohort})`,
+                      label: tr('app.admin.retentionD7'),
+                    },
+                  ]
+                : []),
               ...(stats.totalSwipes !== null
                 ? [
                     {
@@ -665,6 +1368,10 @@ export function AdminBetaView({
             ]}
           />
 
+          {stats.registrationsTrend.length > 0 && (
+            <TrendSection tr={tr} locale={locale} trend={stats.registrationsTrend} />
+          )}
+
           <article className="card stack">
             <h3>{tr('app.admin.settingsTitle')}</h3>
             {settings === null ? (
@@ -693,26 +1400,24 @@ export function AdminBetaView({
                   />
                   <span className="muted small">{tr('app.admin.maxUsersHint')}</span>
                 </label>
-                <div className="settings-row">
-                  <div className="grow left">
-                    <strong className="block">{tr('app.admin.inviteOnly')}</strong>
-                    <p className="muted small">{tr('app.admin.inviteOnlyBody')}</p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={settings.inviteOnly}
-                    aria-label={tr('app.admin.inviteOnly')}
-                    className={`toggle${settings.inviteOnly ? ' on' : ''}`}
-                    onClick={() =>
-                      setSettings((prev) =>
-                        prev ? { ...prev, inviteOnly: !prev.inviteOnly } : prev,
-                      )
-                    }
-                  >
-                    <span className="toggle-knob" />
-                  </button>
-                </div>
+                <ToggleRow
+                  title={tr('app.admin.registrationOpen')}
+                  body={tr('app.admin.registrationOpenBody')}
+                  checked={settings.registrationOpen}
+                  onToggle={() =>
+                    setSettings((prev) =>
+                      prev ? { ...prev, registrationOpen: !prev.registrationOpen } : prev,
+                    )
+                  }
+                />
+                <ToggleRow
+                  title={tr('app.admin.inviteOnly')}
+                  body={tr('app.admin.inviteOnlyBody')}
+                  checked={settings.inviteOnly}
+                  onToggle={() =>
+                    setSettings((prev) => (prev ? { ...prev, inviteOnly: !prev.inviteOnly } : prev))
+                  }
+                />
                 <button
                   className="primary wide"
                   disabled={savingSettings}
@@ -765,6 +1470,34 @@ export function AdminBetaView({
               </>
             )}
           </article>
+
+          <ModerationSection
+            tr={tr}
+            locale={locale}
+            queue={queue}
+            busyId={moderating}
+            onDismiss={(report) => void dismissReport(report)}
+            onBanToggle={(id, name, banned) => void banToggle(id, name, banned)}
+          />
+
+          <FlagsSection
+            tr={tr}
+            flags={flags}
+            busyId={moderating}
+            onBanToggle={(id, name, banned) => void banToggle(id, name, banned)}
+          />
+
+          <AnnouncementManager
+            api={api}
+            locale={locale}
+            notify={notify}
+            items={announcements}
+            onChange={setAnnouncements}
+          />
+
+          <RateLimitSection tr={tr} locale={locale} rate={rateLimits} />
+
+          <AuditSection tr={tr} locale={locale} logs={auditLogs} />
 
           <article className="card stack">
             <h3>{tr('app.admin.feedbackList')}</h3>

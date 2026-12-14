@@ -25,12 +25,20 @@ export class ApiError extends Error {
   }
 }
 
-export type BetaRegistrationErrorKind = 'betaFull' | 'inviteOnly';
+export type BetaRegistrationErrorKind =
+  'betaFull' | 'inviteOnly' | 'registrationClosed' | 'disposableEmail';
 
 const INVITE_ONLY_RE =
   /invite[-_ ]?only|invitation (is )?required|invite (is )?required|referral (code )?(is )?required|INVITE_ONLY|INVITATION_REQUIRED|INVALID_REFERRAL/i;
+// Note: "registration closed" is deliberately NOT beta-full here — the API
+// distinguishes REGISTRATION_CLOSED (admin closed sign-ups) from the beta
+// cap, and a BETA_FULL code still classifies as betaFull via the code below.
 const BETA_FULL_RE =
-  /beta[^.]*\b(full|cap|capacity|limit|closed)\b|max(imum)?[^.]*users|user (cap|limit)|registration[^.]*\b(closed|full|limit|cap)\b|capacity (reached|full)|waitlist|BETA_FULL|BETA_CAP|REGISTRATION_CLOSED/i;
+  /beta[^.]*\b(full|cap|capacity|limit|closed)\b|max(imum)?[^.]*users|user (cap|limit)|registration[^.]*\b(full|limit|cap)\b|capacity (reached|full)|waitlist|BETA_FULL|BETA_CAP/i;
+const REGISTRATION_CLOSED_RE =
+  /REGISTRATION_CLOSED|registration(s)? (is|are) (currently )?closed|sign[-_ ]?ups? (is|are) (currently )?closed/i;
+const DISPOSABLE_EMAIL_RE =
+  /DISPOSABLE_EMAIL|disposable|temporary e-?mail|throwaway e-?mail|temp[-_ ]?mail/i;
 
 /**
  * Classify a registration rejection caused by beta gating (user cap reached
@@ -41,8 +49,13 @@ const BETA_FULL_RE =
 export function betaRegistrationErrorKind(err: unknown): BetaRegistrationErrorKind | null {
   if (!(err instanceof ApiError)) return null;
   const haystack = `${err.code ?? ''} ${err.message}`;
+  // Exact contract codes win over message heuristics.
+  if (err.code === 'REGISTRATION_CLOSED') return 'registrationClosed';
+  if (err.code === 'DISPOSABLE_EMAIL') return 'disposableEmail';
+  if (DISPOSABLE_EMAIL_RE.test(haystack)) return 'disposableEmail';
   if (INVITE_ONLY_RE.test(haystack)) return 'inviteOnly';
   if (BETA_FULL_RE.test(haystack)) return 'betaFull';
+  if (REGISTRATION_CLOSED_RE.test(haystack)) return 'registrationClosed';
   return null;
 }
 
@@ -180,6 +193,39 @@ export function normalizeProfile(payload: unknown): Profile {
     photos: photos.length ? photos : photoUrl ? [photoUrl] : [],
     completion: normalizeCompletion(r.completion ?? r.completionPercent ?? r.completeness),
   };
+}
+
+/**
+ * Profile completion percent (0-100): the server value when sent, else the
+ * same 8-field local calculation the profile form uses. Shared by the
+ * profile screen and the Discover completion-reminder banner.
+ */
+export function profileCompletionPercent(
+  p: Pick<
+    Profile,
+    | 'displayName'
+    | 'bio'
+    | 'gender'
+    | 'lookingFor'
+    | 'interests'
+    | 'city'
+    | 'countryCode'
+    | 'photoUrl'
+    | 'completion'
+  >,
+): number {
+  if (p.completion !== null) return p.completion;
+  const filled = [
+    p.displayName,
+    p.bio,
+    p.gender,
+    p.lookingFor,
+    p.interests.length ? 'x' : null,
+    p.city,
+    p.countryCode,
+    p.photoUrl,
+  ].filter((v) => v?.trim()).length;
+  return Math.round((filled / 8) * 100);
 }
 
 export function normalizeDiscover(payload: unknown): DiscoverProfile[] {
@@ -327,6 +373,14 @@ export interface BetaStats {
    * Extended launch metrics. `null` when the API does not send them yet —
    * the dashboard hides those tiles instead of showing misleading zeros.
    */
+  mau: number | null;
+  /** D1/D7 retention; `rate` normalized to a 0-1 ratio. Null when absent. */
+  retention: {
+    d1: RetentionStat | null;
+    d7: RetentionStat | null;
+  } | null;
+  /** Daily registrations, oldest first (up to 30 days). Empty when absent. */
+  registrationsTrend: { date: string; count: number }[];
   registrationsToday: number | null;
   registrationsThisWeek: number | null;
   totalSwipes: number | null;
@@ -335,11 +389,20 @@ export interface BetaStats {
   totalMessages: number | null;
 }
 
+export interface RetentionStat {
+  cohort: number;
+  retained: number;
+  /** Ratio 0-1 (API may send a percent; normalized). */
+  rate: number;
+}
+
 /** Admin beta gating settings. `maxUsers: null` = no cap. */
 export interface BetaSettings {
   /** null = no cap (API represents unlimited as 0). */
   maxUsers: number | null;
   inviteOnly: boolean;
+  /** False = admin closed new registrations. Defaults true on old APIs. */
+  registrationOpen: boolean;
   currentUsers: number | null;
   spotsRemaining: number | null;
 }
@@ -435,10 +498,40 @@ function pickNumber(r: Raw, keys: string[], groups: string[] = []): number | nul
   return null;
 }
 
+function normalizeRetentionStat(v: unknown): RetentionStat | null {
+  if (!v || typeof v !== 'object') return null;
+  const r = asRecord(v);
+  const cohort = pickNumber(r, ['cohort', 'cohortSize', 'users', 'total']);
+  const retained = pickNumber(r, ['retained', 'returned', 'active']);
+  let rate = pickNumber(r, ['rate', 'ratio', 'percent', 'percentage']);
+  if (cohort === null && retained === null && rate === null) return null;
+  if (rate === null) rate = cohort && retained !== null ? retained / cohort : 0;
+  if (rate > 1) rate /= 100;
+  return {
+    cohort: cohort ?? 0,
+    retained: retained ?? 0,
+    rate: Math.max(0, Math.min(1, rate)),
+  };
+}
+
 export function normalizeBetaStats(payload: unknown): BetaStats {
   const r = unwrap(payload, 'stats');
   const groups = ['registrations', 'activity', 'engagement', 'totals'];
+  const retentionRaw = asRecord(r.retention);
+  const d1 = normalizeRetentionStat(retentionRaw.d1 ?? retentionRaw.day1 ?? r.retentionD1);
+  const d7 = normalizeRetentionStat(retentionRaw.d7 ?? retentionRaw.day7 ?? r.retentionD7);
   return {
+    mau: pickNumber(r, ['mau', 'monthlyActiveUsers', 'activeThisMonth'], groups),
+    retention: d1 || d7 ? { d1, d7 } : null,
+    registrationsTrend: asArray(r.registrationsTrend ?? r.registrationTrend, 'trend')
+      .map((item) => {
+        const e = asRecord(item);
+        return {
+          date: asString(e.date) ?? asString(e.day) ?? '',
+          count: asNumber(e.count ?? e.registrations ?? e.total),
+        };
+      })
+      .filter((e) => e.date),
     totalUsers: asNumber(r.totalUsers),
     dau: asNumber(r.dau),
     wau: asNumber(r.wau),
@@ -474,6 +567,7 @@ export function normalizeBetaSettings(payload: unknown): BetaSettings {
   return {
     maxUsers: typeof max === 'number' && Number.isFinite(max) && max > 0 ? max : null,
     inviteOnly: r.inviteOnly === true || r.inviteOnly === 'true',
+    registrationOpen: !(r.registrationOpen === false || r.registrationOpen === 'false'),
     currentUsers: typeof r.currentUsers === 'number' ? r.currentUsers : null,
     spotsRemaining: typeof r.spotsRemaining === 'number' ? r.spotsRemaining : null,
   };
@@ -521,6 +615,238 @@ export function normalizeAdminHealth(payload: unknown): AdminHealth {
           : null,
     timestamp: asString(r.timestamp) ?? asString(r.checkedAt) ?? asString(r.time),
     version: asString(r.version),
+  };
+}
+
+// ---- Announcements / moderation / audit / rate limits (admin + banner) ----
+
+export interface Announcement {
+  id: string;
+  titleMy: string | null;
+  bodyMy: string | null;
+  titleEn: string | null;
+  bodyEn: string | null;
+  published: boolean;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface AnnouncementInput {
+  titleMy: string;
+  bodyMy: string;
+  titleEn: string;
+  bodyEn: string;
+  published: boolean;
+}
+
+function normalizeAnnouncementItem(v: unknown): Announcement | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const r = asRecord(v);
+  const ann: Announcement = {
+    id: asString(r.id) ?? '',
+    titleMy: asString(r.titleMy),
+    bodyMy: asString(r.bodyMy),
+    titleEn: asString(r.titleEn),
+    bodyEn: asString(r.bodyEn),
+    published: r.published === true || r.published === 'true',
+    createdAt: asString(r.createdAt),
+    updatedAt: asString(r.updatedAt),
+  };
+  // A payload with no text at all is not a showable announcement.
+  if (!ann.titleMy && !ann.bodyMy && !ann.titleEn && !ann.bodyEn) return null;
+  return ann;
+}
+
+/** GET /announcements/current -> { announcement: {...} | null }; tolerate bare/wrapped too. */
+export function normalizeCurrentAnnouncement(payload: unknown): Announcement | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const r = asRecord(payload);
+  if ('announcement' in r) return normalizeAnnouncementItem(r.announcement);
+  return normalizeAnnouncementItem(unwrap(payload, 'current'));
+}
+
+export function normalizeAnnouncements(payload: unknown): Announcement[] {
+  return asArray(payload, 'announcements')
+    .map(normalizeAnnouncementItem)
+    .filter((a): a is Announcement => a !== null && Boolean(a.id));
+}
+
+/** Language-aware announcement text, falling back to the other language. */
+export function announcementText(
+  ann: Announcement,
+  locale: 'my' | 'en',
+): { title: string; body: string } {
+  const primary =
+    locale === 'my'
+      ? { title: ann.titleMy, body: ann.bodyMy }
+      : { title: ann.titleEn, body: ann.bodyEn };
+  const fallback =
+    locale === 'my'
+      ? { title: ann.titleEn, body: ann.bodyEn }
+      : { title: ann.titleMy, body: ann.bodyMy };
+  return {
+    title: primary.title ?? fallback.title ?? '',
+    body: primary.body ?? fallback.body ?? '',
+  };
+}
+
+export const announcementDismissKey = (id: string): string =>
+  `loveverse.announcement.dismissed.${id}`;
+
+/** Banner logic: show only a published announcement not dismissed by id. */
+export function shouldShowAnnouncement(
+  ann: Announcement | null,
+  dismissedIds: ReadonlySet<string> | readonly string[],
+): ann is Announcement {
+  if (!ann || !ann.published) return false;
+  const dismissed = Array.isArray(dismissedIds)
+    ? (dismissedIds as readonly string[]).includes(ann.id)
+    : (dismissedIds as ReadonlySet<string>).has(ann.id);
+  return !dismissed;
+}
+
+export interface ModerationReport {
+  id: string;
+  reason: string;
+  details: string | null;
+  createdAt: string | null;
+  reporter: { id: string; displayName: string | null };
+  reported: { id: string; displayName: string | null; isBanned: boolean };
+  reportedReportCount: number;
+}
+
+/** GET /admin/moderation/queue -> { reports: [...] } or a bare array. */
+export function normalizeModerationQueue(payload: unknown): ModerationReport[] {
+  return asArray(payload, 'reports', 'queue')
+    .map((item) => {
+      const r = asRecord(item);
+      const reporter = asRecord(r.reporter);
+      const reported = asRecord(r.reported ?? r.reportedUser ?? r.target);
+      return {
+        id: asString(r.id) ?? '',
+        reason: asString(r.reason) ?? 'other',
+        details: asString(r.details),
+        createdAt: asString(r.createdAt),
+        reporter: {
+          id: asString(reporter.id) ?? asString(r.reporterId) ?? '',
+          displayName: asString(reporter.displayName),
+        },
+        reported: {
+          id: asString(reported.id) ?? asString(r.reportedId) ?? asString(r.reportedUserId) ?? '',
+          displayName: asString(reported.displayName),
+          isBanned: reported.isBanned === true,
+        },
+        reportedReportCount: asNumber(
+          r.reportedReportCount ?? r.reportCount ?? reported.reportCount,
+        ),
+      };
+    })
+    .filter((r) => r.id);
+}
+
+export interface FlaggedUser {
+  id: string;
+  displayName: string | null;
+  reportCount: number;
+  reasons: string[];
+  isBanned: boolean;
+}
+
+export interface ModerationFlags {
+  flaggedUsers: FlaggedUser[];
+  /** Count, or null when the API does not send it (array payloads use length). */
+  rapidRegistrations: number | null;
+  newAccountsNoProfile: number | null;
+}
+
+const asCount = (v: unknown): number | null =>
+  typeof v === 'number' && Number.isFinite(v) ? v : Array.isArray(v) ? v.length : null;
+
+/** GET /admin/moderation/flags -> { flaggedUsers, rapidRegistrations, newAccountsNoProfile }. */
+export function normalizeModerationFlags(payload: unknown): ModerationFlags {
+  const r = unwrap(payload, 'flags');
+  return {
+    flaggedUsers: asArray(r.flaggedUsers, 'flaggedUsers', 'flagged')
+      .map((item) => {
+        const u = asRecord(item);
+        return {
+          id: asString(u.id) ?? asString(u.userId) ?? '',
+          displayName: asString(u.displayName),
+          reportCount: asNumber(u.reportCount ?? u.reports),
+          reasons: asStringArray(u.reasons),
+          isBanned: u.isBanned === true,
+        };
+      })
+      .filter((u) => u.id),
+    rapidRegistrations: asCount(r.rapidRegistrations),
+    newAccountsNoProfile: asCount(r.newAccountsNoProfile ?? r.newAccountsWithoutProfile),
+  };
+}
+
+export interface AuditLogEntry {
+  id: string;
+  action: string;
+  targetType: string | null;
+  targetId: string | null;
+  adminLabel: string | null;
+  createdAt: string | null;
+}
+
+/** GET /admin/audit-logs -> array or { logs: [...] }; admin may be object or string. */
+export function normalizeAuditLogs(payload: unknown): AuditLogEntry[] {
+  return asArray(payload, 'logs', 'auditLogs', 'entries')
+    .map((item, i) => {
+      const r = asRecord(item);
+      const admin = r.admin;
+      const adminRec = asRecord(admin);
+      return {
+        id: asString(r.id) ?? `audit-${i}`,
+        action: asString(r.action) ?? 'unknown',
+        targetType: asString(r.targetType),
+        targetId: asString(r.targetId),
+        adminLabel:
+          typeof admin === 'string'
+            ? admin
+            : (asString(adminRec.displayName) ??
+              asString(adminRec.email) ??
+              asString(adminRec.id) ??
+              asString(r.adminId)),
+        createdAt: asString(r.createdAt),
+      };
+    })
+    .filter((e) => e.action !== 'unknown' || e.createdAt);
+}
+
+export interface RateLimitStats {
+  total429: number;
+  byRoute: { route: string; count: number }[];
+  since: string | null;
+}
+
+/** GET /admin/rate-limits -> { total429, byRoute: [{route,count}] | map, since }. */
+export function normalizeRateLimits(payload: unknown): RateLimitStats {
+  const r = unwrap(payload, 'rateLimits');
+  let byRoute: { route: string; count: number }[] = [];
+  if (Array.isArray(r.byRoute)) {
+    byRoute = r.byRoute
+      .map((item) => {
+        const e = asRecord(item);
+        return {
+          route: asString(e.route) ?? asString(e.path) ?? '',
+          count: asNumber(e.count ?? e.total),
+        };
+      })
+      .filter((e) => e.route);
+  } else if (r.byRoute && typeof r.byRoute === 'object') {
+    byRoute = Object.entries(r.byRoute as Raw)
+      .map(([route, count]) => ({ route, count: asNumber(count) }))
+      .filter((e) => e.route);
+  }
+  byRoute.sort((a, b) => b.count - a.count);
+  return {
+    total429: asNumber(r.total429 ?? r.total ?? byRoute.reduce((sum, e) => sum + e.count, 0)),
+    byRoute,
+    since: asString(r.since),
   };
 }
 
@@ -785,14 +1111,91 @@ export class ApiClient {
   async updateAdminBetaSettings(settings: {
     maxUsers: number | null;
     inviteOnly: boolean;
+    registrationOpen?: boolean;
   }): Promise<BetaSettings> {
     return normalizeBetaSettings(
       await this.adminRequest<unknown>('beta-settings', {
         method: 'PUT',
         // API: maxUsers 0 = unlimited.
-        body: JSON.stringify({ maxUsers: settings.maxUsers ?? 0, inviteOnly: settings.inviteOnly }),
+        body: JSON.stringify({
+          maxUsers: settings.maxUsers ?? 0,
+          inviteOnly: settings.inviteOnly,
+          ...(settings.registrationOpen !== undefined
+            ? { registrationOpen: settings.registrationOpen }
+            : {}),
+        }),
       }),
     );
+  }
+
+  // ---- Announcements (public banner + admin CRUD) ----
+
+  /** Current published announcement, or null. Throws on 404/network — UI hides. */
+  async currentAnnouncement(): Promise<Announcement | null> {
+    return normalizeCurrentAnnouncement(await this.request<unknown>('/announcements/current'));
+  }
+
+  async adminAnnouncements(): Promise<Announcement[]> {
+    return normalizeAnnouncements(await this.request<unknown>('/admin/announcements'));
+  }
+
+  async createAnnouncement(input: AnnouncementInput): Promise<Announcement | null> {
+    const res = await this.request<unknown>('/admin/announcements', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    return normalizeCurrentAnnouncement(res) ?? normalizeAnnouncements([res])[0] ?? null;
+  }
+
+  async updateAnnouncement(id: string, input: AnnouncementInput): Promise<Announcement | null> {
+    const res = await this.request<unknown>(`/admin/announcements/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    });
+    return normalizeCurrentAnnouncement(res) ?? normalizeAnnouncements([res])[0] ?? null;
+  }
+
+  async deleteAnnouncement(id: string): Promise<void> {
+    await this.request<unknown>(`/admin/announcements/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  // ---- Admin moderation / audit / rate limits ----
+
+  async adminModerationQueue(): Promise<ModerationReport[]> {
+    return normalizeModerationQueue(await this.request<unknown>('/admin/moderation/queue'));
+  }
+
+  async dismissReport(id: string): Promise<void> {
+    await this.request<unknown>(`/admin/moderation/reports/${encodeURIComponent(id)}/dismiss`, {
+      method: 'POST',
+    });
+  }
+
+  /** Existing admin ban route (services/api AdminController). */
+  async banUser(userId: string): Promise<void> {
+    await this.request<unknown>(`/admin/users/${encodeURIComponent(userId)}/ban`, {
+      method: 'POST',
+    });
+  }
+
+  async unbanUser(userId: string): Promise<void> {
+    await this.request<unknown>(`/admin/users/${encodeURIComponent(userId)}/unban`, {
+      method: 'POST',
+    });
+  }
+
+  async adminModerationFlags(): Promise<ModerationFlags> {
+    return normalizeModerationFlags(await this.request<unknown>('/admin/moderation/flags'));
+  }
+
+  async adminAuditLogs(): Promise<AuditLogEntry[]> {
+    return normalizeAuditLogs(await this.request<unknown>('/admin/audit-logs'));
+  }
+
+  async adminRateLimits(): Promise<RateLimitStats> {
+    return normalizeRateLimits(await this.request<unknown>('/admin/rate-limits'));
   }
 
   async adminHealth(): Promise<AdminHealth> {

@@ -14,6 +14,7 @@ import {
   type ReactNode,
 } from 'react';
 import { authClient, type AuthUser, type RegisterInput } from '../lib/auth';
+import { AnnouncementBanner } from './announcement';
 
 export const TELEGRAM_URL = 'https://t.me/loveverse_app_bot';
 export const MINI_APP_URL = '/app/';
@@ -231,6 +232,7 @@ export function SiteShell({ children }: { children: ReactNode }) {
   return (
     <SiteContext.Provider value={value}>
       <Header />
+      <AnnouncementBanner locale={locale} dismissLabel={value.t('web.announcement.dismiss')} />
       <main>{children}</main>
       <Footer />
     </SiteContext.Provider>

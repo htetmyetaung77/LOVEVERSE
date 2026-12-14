@@ -329,15 +329,52 @@ model Feedback {
 /// Row is created lazily from BETA_* env defaults;
 /// once present, the DB row wins over env.
 model BetaSettings {
-  id          Int      @id @default(1)
+  id               Int      @id @default(1)
   /// 0 = unlimited.
-  maxUsers    Int      @default(0)
-  inviteOnly  Boolean  @default(false)
-  updatedById String?  @db.Uuid
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  maxUsers         Int      @default(0)
+  inviteOnly       Boolean  @default(false)
+  /// false = no new registrations at all (existing users unaffected).
+  registrationOpen Boolean  @default(true)
+  updatedById      String?  @db.Uuid
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   @@map("beta_settings")
+}
+
+/// Append-only record of admin actions (ban/unban, beta settings,
+/// moderation, announcements, feedback). adminId is a plain uuid with
+/// no FK so the trail survives account deletion/anonymization.
+/// metadata must never contain secrets or user PII beyond ids.
+model AdminAuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  adminId    String   @db.Uuid
+  action     String   @db.VarChar(100)
+  targetType String?  @db.VarChar(50)
+  targetId   String?  @db.VarChar(100)
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([adminId, createdAt])
+  @@index([action, createdAt])
+  @@map("admin_audit_logs")
+}
+
+/// Bilingual in-app announcement. Only the latest published row is
+/// served publicly (GET /announcements/current).
+model Announcement {
+  id        String   @id @default(uuid()) @db.Uuid
+  titleMy   String   @db.VarChar(200)
+  bodyMy    String   @db.VarChar(2000)
+  titleEn   String   @db.VarChar(200)
+  bodyEn    String   @db.VarChar(2000)
+  published Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([published, updatedAt])
+  @@map("announcements")
 }
 
 /// Conversational bot flow state, keyed by Telegram user id.

@@ -12,6 +12,10 @@ below is sized for free tiers and one operator — no paid APM required.
 | Admin health | Mini App → Profile → Beta dashboard → System health (`GET /admin/health`) | "Healthy", database/bot checks ok, uptime growing                                                                                    |
 | Beta metrics | Same dashboard (`GET /growth/admin/beta-stats`)                           | Registrations today/week, DAU/WAU, swipes/likes, matches, messages moving; profile completion and invite conversion stable or rising |
 | Safety queue | Dashboard: open reports; latest feedback                                  | Reports reviewed same day; no growing backlog                                                                                        |
+| Moderation   | `GET /admin/moderation/queue` + `/admin/moderation/flags` (admin)         | Queue oldest-first shrinking; flagged users (>=3 reports / banned) reviewed; rapid-registration count not spiking                    |
+| Audit trail  | `GET /admin/audit-logs` (admin, latest 100)                               | Every ban/unban, beta-settings change, report dismiss, announcement and feedback-read action accounted for                           |
+| Rate limits  | `GET /admin/rate-limits` (admin)                                          | `total429` by route low/stable since `since` (process start); a spike on auth routes = probable abuse                                |
+| Announcement | `GET /announcements/current` (public)                                     | Returns the latest published announcement or `null`; drafts never appear                                                             |
 | Service logs | Render dashboard → service → Logs                                         | No repeating stack traces, DB connection errors, or webhook failures                                                                 |
 | Database     | Neon console: storage, compute usage, connections                         | Well under free-tier limits; no connection storms                                                                                    |
 | Bot          | Send `/start` and `/profile` in Telegram                                  | Replies within seconds (allow ~30–50s after a cold start)                                                                            |
@@ -37,6 +41,15 @@ backend endpoints are deployed; the UI hides absent metrics and shows a
 
 ## 3. What the numbers mean (beta interpretation)
 
+- **MAU / retention / trend:** beta-stats now also returns `mau`
+  (active 30d), `retention.d1/d7` (cohort = registered >=1d/7d ago,
+  retained = active at/after signup+1d/7d, `rate` 0–1) and
+  `registrationsTrend` (last 30 UTC days, zero-filled). At beta scale
+  cohorts are tiny — read direction over weeks, not daily noise.
+- **Registration kill-switch:** `registrationOpen=false` in beta
+  settings pauses all new sign-ups (`403 REGISTRATION_CLOSED`) while
+  existing users keep signing in. It is the first lever in an abuse
+  wave or a database incident; see ROLLBACK.md.
 - **Registrations vs cap:** approaching `maxUsers` is a decision point,
   not an emergency — new users get a friendly bilingual "beta is full"
   message. Raise the cap in steps; watch health and report volume after
@@ -64,7 +77,8 @@ backend endpoints are deployed; the UI hides absent metrics and shows a
    loops (missing env var, migration failure, port issues).
 3. If the last deploy broke it: roll back to the previous deploy
    (Render → Deploys → Rollback). Migrations are forward-only — a
-   rollback of code does not undo schema changes.
+   rollback of code does not undo schema changes. Full procedure and
+   decision table: ROLLBACK.md.
 4. If Render itself is down, post an honest status note to the channel;
    there is no second region on the free plan.
 
@@ -91,7 +105,10 @@ backend endpoints are deployed; the UI hides absent metrics and shows a
    fallback path. Google login likewise only exists if
    `GOOGLE_CLIENT_ID` is set.
 4. Rate limits (429) on auth/feedback are by design; a spike of them may
-   mean abuse — check report/feedback queues.
+   mean abuse — check `GET /admin/rate-limits` (counts by route since
+   process start; resets on redeploy) plus report/feedback queues.
+   Disposable-email registrations are rejected with
+   `400 DISPOSABLE_EMAIL`; that is abuse control working, not breakage.
 
 ### Database errors / Neon limits
 
@@ -106,10 +123,16 @@ backend endpoints are deployed; the UI hides absent metrics and shows a
 
 ### Spam, scams, or safety reports spike
 
-1. Review open reports in the dashboard; block/ban offenders via admin
-   tooling. Never expose reporter identities.
-2. If it's a wave: turn `inviteOnly` on and/or lower `maxUsers` to the
-   current total to stop new signups while cleaning up.
+1. Review `GET /admin/moderation/queue` (oldest first) and
+   `/admin/moderation/flags`; dismiss handled reports
+   (`POST /admin/moderation/reports/:id/dismiss`) and block/ban
+   offenders via admin tooling. Actions land in
+   `GET /admin/audit-logs`. Never expose reporter identities.
+2. If it's a wave: turn `registrationOpen` off (instant, existing
+   users unaffected), and/or `inviteOnly` on, and/or lower `maxUsers`
+   to the current total while cleaning up. Publish a bilingual safety
+   announcement (`POST /admin/announcements`, `published: true`) if
+   users need to hear about it.
 3. Post a short safety reminder (never share passwords/codes/money;
    LOVEVERSE never asks for payment during beta).
 
@@ -125,3 +148,23 @@ backend endpoints are deployed; the UI hides absent metrics and shows a
   works, and when the next update comes. Don't invent ETAs.
 - Keep a simple incident log (date, symptom, cause, fix) in the project
   notes; it is the cheapest monitoring upgrade there is.
+
+## 6. Privacy-safe logging (reviewed)
+
+- The global error filter logs one structured JSON line per error:
+  timestamp, request id, status, error code, method, **path only**
+  (query strings are stripped), error name and a sanitized message.
+  Sanitization redacts emails, bearer tokens, JWTs, URL credentials,
+  long hex blobs, `password/token/secret/authorization=` values and
+  uuids (user/report ids in paths). Request bodies and headers are
+  never logged; unknown-route 404s return a generic body instead of
+  echoing the URL; unknown 500s return a generic message with no
+  internals.
+- Admin surfaces follow the same rule: moderation queue/flags and
+  audit logs expose display names and ids only (audit logs also show
+  the acting admin's email to admins); rate-limit counters store
+  normalized route paths and counts — no IPs, user ids or queries.
+  Audit metadata is restricted to ids/flags/counts by convention in
+  `AuditService` callers.
+- When sharing logs anywhere, still redact first: sanitization is a
+  safety net, not a license to paste raw logs into chat or tickets.

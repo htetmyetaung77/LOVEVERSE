@@ -19,6 +19,45 @@ import { TelegramAuthService } from './telegram.service';
 import { IssuedTokens, TokenService, hashToken } from './token.service';
 
 const BCRYPT_ROUNDS = 12;
+
+/**
+ * Small disposable/throwaway email domain blocklist for registration
+ * abuse control. Deliberately short (well-known throwaway providers
+ * only) to avoid false positives; subdomains match too. Auth
+ * endpoints are additionally rate-limited in AuthController
+ * (register/login/google/telegram 10/min, resend/forgot 5/min,
+ * plus the global 120/min throttler).
+ */
+export const DISPOSABLE_EMAIL_DOMAINS = new Set([
+  '10minutemail.com',
+  'anonbox.net',
+  'dispostable.com',
+  'emailondeck.com',
+  'fakeinbox.com',
+  'getnada.com',
+  'grr.la',
+  'guerrillamail.com',
+  'guerrillamailblock.com',
+  'maildrop.cc',
+  'mailinator.com',
+  'mintemail.com',
+  'mohmal.com',
+  'pokemail.net',
+  'sharklasers.com',
+  'spam4.me',
+  'temp-mail.org',
+  'tempinbox.com',
+  'tempmail.com',
+  'throwawaymail.com',
+  'trashmail.com',
+  'yopmail.com',
+]);
+
+export function isDisposableEmail(email: string): boolean {
+  const domain = email.trim().toLowerCase().split('@').pop() ?? '';
+  if (DISPOSABLE_EMAIL_DOMAINS.has(domain)) return true;
+  return [...DISPOSABLE_EMAIL_DOMAINS].some((d) => domain.endsWith(`.${d}`));
+}
 const GENERIC_LOGIN_ERROR = 'Invalid email or password';
 // Precomputed-shape dummy so unknown-email logins do comparable bcrypt work.
 const DUMMY_HASH = '$2a$12$abcdefghijklmnopqrstuuVzvJbQ5qQ5qQ5qQ5qQ5qQ5qQ5qQ5qQ5q';
@@ -91,6 +130,15 @@ export class AuthService {
     referralCode?: string,
   ) {
     const email = emailRaw.trim().toLowerCase();
+    if (isDisposableEmail(email)) {
+      throw new HttpException(
+        {
+          code: 'DISPOSABLE_EMAIL',
+          message: 'Please register with a permanent email address.',
+        },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
     const dob = this.assertAdult(dateOfBirth);
     const existing = await this.prisma.user.findUnique({ where: { email } });
     if (existing) throw new ConflictException('Unable to register with this email');

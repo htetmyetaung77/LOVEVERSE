@@ -396,6 +396,12 @@ describe('Beta growth', () => {
       registrationsThisWeek: 8,
       dau: 1,
       wau: 2,
+      mau: 2,
+      retention: {
+        d1: { cohort: 0, retained: 0, rate: 0 },
+        d7: { cohort: 0, retained: 0, rate: 0 },
+      },
+      registrationsTrend: expect.any(Array),
       completeProfiles: 2,
       profileCompletionRate: 25,
       onboardingCompleted: 1,
@@ -424,11 +430,16 @@ describe('Beta growth', () => {
       beta: {
         maxUsers: 0,
         inviteOnly: false,
+        registrationOpen: true,
         currentUsers: 8,
         spotsRemaining: null,
         updatedAt: expect.any(String),
         updatedById: null,
       },
     });
+    expect(stats.body.registrationsTrend).toHaveLength(30);
+    expect(
+      stats.body.registrationsTrend.reduce((sum: number, d: { count: number }) => sum + d.count, 0),
+    ).toBe(8);
   });
 });

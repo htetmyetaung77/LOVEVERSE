@@ -1,6 +1,7 @@
 import { HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { Feedback, FeedbackCategory, Prisma } from '@prisma/client';
 import { randomBytes } from 'crypto';
+import { AUDIT_ACTIONS, AuditService } from '../audit/audit.service';
 import { BetaSettingsService } from '../beta/beta-settings.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateFeedbackDto, FeedbackCategoryInput } from './dto';
@@ -51,6 +52,7 @@ export class GrowthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly beta: BetaSettingsService,
+    private readonly audit: AuditService,
   ) {}
 
   /** The user's primary (earliest) referral code, created on first use. */
@@ -225,13 +227,19 @@ export class GrowthService {
     };
   }
 
-  async adminMarkFeedbackRead(id: string) {
+  async adminMarkFeedbackRead(id: string, adminId?: string) {
     const existing = await this.prisma.feedback.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Feedback not found');
     const feedback = await this.prisma.feedback.update({
       where: { id },
       data: { status: 'READ' },
     });
+    if (adminId) {
+      await this.audit.record(adminId, AUDIT_ACTIONS.FEEDBACK_MARK_READ, {
+        type: 'feedback',
+        id,
+      });
+    }
     return { feedback: publicFeedback(feedback) };
   }
 
@@ -245,6 +253,7 @@ export class GrowthService {
     const now = new Date();
     const dayAgo = new Date(now.getTime() - 24 * 3600 * 1000);
     const weekAgo = new Date(now.getTime() - 7 * 24 * 3600 * 1000);
+    const monthAgo = new Date(now.getTime() - 30 * 24 * 3600 * 1000);
     const todayStart = new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
     );
@@ -277,6 +286,9 @@ export class GrowthService {
       feedbackTotal,
       feedbackRating,
       beta,
+      mau,
+      retentionRows,
+      trendRows,
     ] = await Promise.all([
       this.prisma.user.count({ where: active }),
       this.prisma.user.count({ where: { ...active, createdAt: { gte: todayStart } } }),
@@ -320,16 +332,71 @@ export class GrowthService {
       this.prisma.feedback.count(),
       this.prisma.feedback.aggregate({ _avg: { rating: true } }),
       this.beta.view(),
+      // MAU: active in the last 30 days (lastActiveAt).
+      this.prisma.user.count({ where: { ...active, lastActiveAt: { gte: monthAgo } } }),
+      // Simple retention cohorts: registered >=1d/7d ago and still
+      // active at/after createdAt+1d/7d. Column-to-column comparison
+      // needs raw SQL; dates are bound parameters.
+      this.prisma.$queryRaw<
+        { d1_cohort: number; d1_retained: number; d7_cohort: number; d7_retained: number }[]
+      >`
+        SELECT
+          COUNT(*) FILTER (WHERE "createdAt" <= ${dayAgo})::int AS d1_cohort,
+          COUNT(*) FILTER (
+            WHERE "createdAt" <= ${dayAgo}
+              AND "lastActiveAt" >= "createdAt" + INTERVAL '1 day'
+          )::int AS d1_retained,
+          COUNT(*) FILTER (WHERE "createdAt" <= ${weekAgo})::int AS d7_cohort,
+          COUNT(*) FILTER (
+            WHERE "createdAt" <= ${weekAgo}
+              AND "lastActiveAt" >= "createdAt" + INTERVAL '7 days'
+          )::int AS d7_retained
+        FROM "users"
+        WHERE "deletedAt" IS NULL`,
+      // Registrations per UTC day for the last 30 days (incl. today);
+      // zero-filled below.
+      this.prisma.$queryRaw<{ day: Date; count: number }[]>`
+        SELECT DATE_TRUNC('day', "createdAt") AS day, COUNT(*)::int AS count
+        FROM "users"
+        WHERE "deletedAt" IS NULL
+          AND "createdAt" >= ${new Date(todayStart.getTime() - 29 * 24 * 3600 * 1000)}
+        GROUP BY 1`,
     ]);
     const totalClicks = codeTotals._sum.clicks ?? 0;
     const reportCounts = { OPEN: 0, REVIEWED: 0, RESOLVED: 0, DISMISSED: 0 };
     for (const row of reportsByStatus) reportCounts[row.status] = row._count._all;
+    const cohort = (cohortSize: number, retained: number) => ({
+      cohort: cohortSize,
+      retained,
+      rate: cohortSize > 0 ? round(retained / cohortSize, 4) : 0,
+    });
+    const retentionRow = retentionRows[0] ?? {
+      d1_cohort: 0,
+      d1_retained: 0,
+      d7_cohort: 0,
+      d7_retained: 0,
+    };
+    const trendByDate = new Map(
+      trendRows.map((row) => [new Date(row.day).toISOString().slice(0, 10), row.count]),
+    );
+    const registrationsTrend = Array.from({ length: 30 }, (_, i) => {
+      const date = new Date(todayStart.getTime() - (29 - i) * 24 * 3600 * 1000)
+        .toISOString()
+        .slice(0, 10);
+      return { date, count: trendByDate.get(date) ?? 0 };
+    });
     return {
       totalUsers,
       registrationsToday,
       registrationsThisWeek,
       dau,
       wau,
+      mau,
+      retention: {
+        d1: cohort(retentionRow.d1_cohort, retentionRow.d1_retained),
+        d7: cohort(retentionRow.d7_cohort, retentionRow.d7_retained),
+      },
+      registrationsTrend,
       completeProfiles,
       // Percent (0-100) of non-deleted users with a complete profile.
       profileCompletionRate: totalUsers > 0 ? round((completeProfiles / totalUsers) * 100, 2) : 0,

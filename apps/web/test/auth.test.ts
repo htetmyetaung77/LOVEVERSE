@@ -319,3 +319,47 @@ describe('beta gating registration errors', () => {
     expect((error as AuthError).code).toBe('invalidCredentials');
   });
 });
+
+describe('registration closed / disposable email errors', () => {
+  const input = { email: 'a@b.co', password: 'longenough', dateOfBirth: '2000-05-01' };
+
+  it('maps REGISTRATION_CLOSED distinctly from the beta cap', async () => {
+    for (const body of [
+      { message: 'Registration is closed', code: 'REGISTRATION_CLOSED' },
+      { message: 'Registration is currently closed.' },
+    ]) {
+      const client = createAuthClient({
+        fetchFn: vi.fn(async () => jsonResponse(403, body)),
+        storage: memoryStorage(),
+      });
+      const error = await client.register(input).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(AuthError);
+      expect((error as AuthError).code).toBe('registrationClosed');
+    }
+    // Beta cap still wins when the code says so.
+    const client = createAuthClient({
+      fetchFn: vi.fn(async () =>
+        jsonResponse(403, { message: 'Registration closed', code: 'BETA_FULL' }),
+      ),
+      storage: memoryStorage(),
+    });
+    const error = await client.register(input).catch((e: unknown) => e);
+    expect((error as AuthError).code).toBe('betaFull');
+  });
+
+  it('maps DISPOSABLE_EMAIL by code or message', async () => {
+    for (const body of [
+      { message: 'Use a real email', code: 'DISPOSABLE_EMAIL' },
+      { message: 'Disposable email addresses are not allowed.' },
+      { message: 'Temporary email addresses are not accepted.' },
+    ]) {
+      const client = createAuthClient({
+        fetchFn: vi.fn(async () => jsonResponse(400, body)),
+        storage: memoryStorage(),
+      });
+      const error = await client.register(input).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(AuthError);
+      expect((error as AuthError).code).toBe('disposableEmail');
+    }
+  });
+});

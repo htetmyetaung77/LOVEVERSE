@@ -1,6 +1,7 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
+import { AUDIT_ACTIONS, AuditService } from '../audit/audit.service';
 import { referralCodeCandidates } from '../growth/referral-code';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -10,6 +11,7 @@ export type DbClient = PrismaService | Prisma.TransactionClient;
 export interface BetaSettingsView {
   maxUsers: number;
   inviteOnly: boolean;
+  registrationOpen: boolean;
   currentUsers: number;
   /** null when maxUsers is 0 (unlimited). */
   spotsRemaining: number | null;
@@ -21,6 +23,7 @@ export const BETA_ERROR_CODES = {
   BETA_FULL: 'BETA_FULL',
   INVITE_ONLY: 'INVITE_ONLY',
   INVALID_REFERRAL_CODE: 'INVALID_REFERRAL_CODE',
+  REGISTRATION_CLOSED: 'REGISTRATION_CLOSED',
 } as const;
 
 /**
@@ -40,6 +43,7 @@ export class BetaSettingsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
+    private readonly audit: AuditService,
   ) {}
 
   private envDefaults() {
@@ -68,6 +72,7 @@ export class BetaSettingsService {
     return {
       maxUsers: settings.maxUsers,
       inviteOnly: settings.inviteOnly,
+      registrationOpen: settings.registrationOpen,
       currentUsers,
       spotsRemaining: settings.maxUsers > 0 ? Math.max(0, settings.maxUsers - currentUsers) : null,
       updatedAt: settings.updatedAt,
@@ -77,7 +82,7 @@ export class BetaSettingsService {
 
   async update(
     adminId: string,
-    patch: { maxUsers?: number; inviteOnly?: boolean },
+    patch: { maxUsers?: number; inviteOnly?: boolean; registrationOpen?: boolean },
   ): Promise<BetaSettingsView> {
     await this.getSettings();
     await this.prisma.betaSettings.update({
@@ -85,9 +90,24 @@ export class BetaSettingsService {
       data: {
         ...(patch.maxUsers !== undefined ? { maxUsers: patch.maxUsers } : {}),
         ...(patch.inviteOnly !== undefined ? { inviteOnly: patch.inviteOnly } : {}),
+        ...(patch.registrationOpen !== undefined
+          ? { registrationOpen: patch.registrationOpen }
+          : {}),
         updatedById: adminId,
       },
     });
+    await this.audit.record(
+      adminId,
+      AUDIT_ACTIONS.BETA_SETTINGS_UPDATE,
+      { type: 'beta_settings' },
+      {
+        ...(patch.maxUsers !== undefined ? { maxUsers: patch.maxUsers } : {}),
+        ...(patch.inviteOnly !== undefined ? { inviteOnly: patch.inviteOnly } : {}),
+        ...(patch.registrationOpen !== undefined
+          ? { registrationOpen: patch.registrationOpen }
+          : {}),
+      },
+    );
     return this.view();
   }
 
@@ -101,6 +121,7 @@ export class BetaSettingsService {
 
   /**
    * Throw a coded 403 when a new registration is not allowed:
+   *  - REGISTRATION_CLOSED: admin paused all new registrations.
    *  - BETA_FULL: maxUsers cap reached (counts non-deleted users;
    *    deleting an account frees a spot).
    *  - INVITE_ONLY: invite-only beta and no referral code supplied.
@@ -116,6 +137,15 @@ export class BetaSettingsService {
   ): Promise<void> {
     if (opts.exempt) return;
     const settings = await this.getSettings(db);
+    if (!settings.registrationOpen) {
+      throw new HttpException(
+        {
+          code: BETA_ERROR_CODES.REGISTRATION_CLOSED,
+          message: 'Registration is temporarily closed. Please try again later.',
+        },
+        HttpStatus.FORBIDDEN,
+      );
+    }
     if (settings.maxUsers > 0) {
       const currentUsers = await db.user.count({ where: { deletedAt: null } });
       if (currentUsers >= settings.maxUsers) {

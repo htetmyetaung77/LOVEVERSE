@@ -5,8 +5,10 @@ import {
   HttpException,
   HttpStatus,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
+import { RateLimitCounterService } from '../audit/rate-limit-counter.service';
 
 interface ReqLike {
   method?: string;
@@ -31,6 +33,7 @@ export function sanitizeForLog(value: string): string {
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [redacted]')
     .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[jwt]')
     .replace(/([a-z][a-z0-9+.-]*:\/\/)[^/@\s]+@/gi, '$1[redacted]@')
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '[id]')
     .replace(/\b[0-9a-f]{32,}\b/gi, '[hex]')
     .replace(/\b(password|token|secret|authorization)\s*[:=]\s*\S+/gi, '$1=[redacted]')
     .slice(0, 500);
@@ -61,6 +64,8 @@ function requestIdOf(req: ReqLike): string {
 @Catch()
 export class StructuredErrorFilter implements ExceptionFilter {
   private readonly logger = new Logger('HttpError');
+
+  constructor(@Optional() private readonly rateLimits?: RateLimitCounterService) {}
 
   catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp();
@@ -98,6 +103,12 @@ export class StructuredErrorFilter implements ExceptionFilter {
         if (body.statusCode === undefined) body.statusCode = status;
         code = typeof body.code === 'string' ? body.code : undefined;
       }
+    }
+
+    // Rate-limit monitoring: count 429s by normalized route only
+    // (no IP/user/query data) for GET /admin/rate-limits.
+    if (status === HttpStatus.TOO_MANY_REQUESTS) {
+      this.rateLimits?.record(req.url);
     }
 
     const logLine = JSON.stringify({

@@ -37,6 +37,8 @@ export type AuthErrorCode =
   | 'underage'
   | 'betaFull'
   | 'inviteOnly'
+  | 'registrationClosed'
+  | 'disposableEmail'
   | 'tooMany'
   | 'feedbackLimit'
   | 'network'
@@ -139,8 +141,15 @@ export function validateFeedback(message: string): 'required' | 'tooLong' | null
 
 const INVITE_ONLY_RE =
   /invite[-_ ]?only|invitation (is )?required|invite (is )?required|referral (code )?(is )?required|INVITE_ONLY|INVITATION_REQUIRED|INVALID_REFERRAL/i;
+// "registration closed" is deliberately NOT beta-full: the API distinguishes
+// REGISTRATION_CLOSED (admin closed sign-ups) from the beta cap, and a
+// BETA_FULL code still classifies as betaFull via the code in the haystack.
 const BETA_FULL_RE =
-  /beta[^.]*\b(full|cap|capacity|limit|closed)\b|max(imum)?[^.]*users|user (cap|limit)|registration[^.]*\b(closed|full|limit|cap)\b|capacity (reached|full)|waitlist|BETA_FULL|BETA_CAP|REGISTRATION_CLOSED/i;
+  /beta[^.]*\b(full|cap|capacity|limit|closed)\b|max(imum)?[^.]*users|user (cap|limit)|registration[^.]*\b(full|limit|cap)\b|capacity (reached|full)|waitlist|BETA_FULL|BETA_CAP/i;
+const REGISTRATION_CLOSED_RE =
+  /REGISTRATION_CLOSED|registration(s)? (is|are) (currently )?closed|sign[-_ ]?ups? (is|are) (currently )?closed/i;
+const DISPOSABLE_EMAIL_RE =
+  /DISPOSABLE_EMAIL|disposable|temporary e-?mail|throwaway e-?mail|temp[-_ ]?mail/i;
 
 function mapError(status: number, body: unknown, feedback: boolean): AuthError {
   const raw = (body as { message?: unknown } | null)?.message;
@@ -151,10 +160,15 @@ function mapError(status: number, body: unknown, feedback: boolean): AuthError {
     typeof errorField === 'string' ? errorField : ''
   } ${message}`;
   if (status === 429) return new AuthError(status, feedback ? 'feedbackLimit' : 'tooMany');
+  // Exact contract codes win over message heuristics.
+  if (code === 'REGISTRATION_CLOSED') return new AuthError(status, 'registrationClosed');
+  if (code === 'DISPOSABLE_EMAIL') return new AuthError(status, 'disposableEmail');
+  if (DISPOSABLE_EMAIL_RE.test(haystack)) return new AuthError(status, 'disposableEmail');
   // Beta gating: a turned-away registration is not a user mistake, so it
   // gets its own friendly bilingual message (checked before generic codes).
   if (INVITE_ONLY_RE.test(haystack)) return new AuthError(status, 'inviteOnly');
   if (BETA_FULL_RE.test(haystack)) return new AuthError(status, 'betaFull');
+  if (REGISTRATION_CLOSED_RE.test(haystack)) return new AuthError(status, 'registrationClosed');
   if (status === 409 || /already registered|email.*taken/i.test(message)) {
     return new AuthError(status, 'emailTaken');
   }

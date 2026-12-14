@@ -81,8 +81,8 @@ export class GrowthAdminController {
 
   @HttpCode(200)
   @Post('feedback/:id/read')
-  markFeedbackRead(@Param('id', ParseUUIDPipe) id: string) {
-    return this.growth.adminMarkFeedbackRead(id);
+  markFeedbackRead(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.growth.adminMarkFeedbackRead(id, user.id);
   }
 
   @Get('beta-stats')

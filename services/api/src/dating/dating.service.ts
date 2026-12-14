@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Gender, Prisma, Profile, ReportStatus, SwipeAction, User } from '@prisma/client';
 import { ageFromDob } from '@loveverse/shared';
+import { AUDIT_ACTIONS, AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateReportDto, CreateSwipeDto, UpdateProfileDto } from './dto';
 
@@ -50,7 +51,10 @@ export function completionOf({ profile: p, preferences }: ProfileWithPrefs): num
 
 @Injectable()
 export class DatingService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   // ---- Profile -----------------------------------------------------------
   async getMyProfile(userId: string) {
@@ -472,6 +476,12 @@ export class DatingService {
       where: { id: targetId },
       data: { isBanned: banned },
     });
+    await this.audit.record(
+      adminId,
+      banned ? AUDIT_ACTIONS.USER_BAN : AUDIT_ACTIONS.USER_UNBAN,
+      { type: 'user', id: targetId },
+      { isBanned: banned },
+    );
     return { user: { id: user.id, isBanned: user.isBanned, role: user.role } };
   }
 

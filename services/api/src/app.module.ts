@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { BetaModule } from './beta/beta.module';
 import { BotModule } from './bot/bot.module';
@@ -10,6 +11,7 @@ import { GrowthModule } from './growth/growth.module';
 import { ConfigModule } from '@nestjs/config';
 import { validateEnv } from './common/env.validation';
 import { HealthController } from './health/health.controller';
+import { OpsModule } from './ops/ops.module';
 import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
@@ -21,11 +23,13 @@ import { PrismaModule } from './prisma/prisma.module';
     }),
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }]),
     PrismaModule,
+    AuditModule,
     AuthModule,
     BotModule,
     DatingModule,
     GrowthModule,
     BetaModule,
+    OpsModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

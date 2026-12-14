@@ -142,3 +142,9 @@ Updated: 2026-12-13
 - Auth: website email login/register against existing NestJS /auth APIs (same accounts/DB as Mini App), access token in memory, refresh in sessionStorage with rotation restore, logout revokes; DOB 18+ validated client + server. Contact feedback posts to existing authenticated /growth/feedback; logged-out users are prompted to log in / use Telegram (no fabricated contact email).
 - Bot: WEBAPP_URL stays the service origin (no env change needed); menu button + inline web_app keyboard normalize to <origin>/app, webhook stays <origin>/telegram/webhook.
 - Dockerfile builds shared/i18n -> api -> miniapp -> web in the one Render staging service; render.yaml unchanged except comments. No production deploy, no destructive DB commands.
+
+## Public Beta Launch Management (2026-12-15)
+- BetaSettings.registrationOpen public-registration toggle (REGISTRATION_CLOSED gate, existing logins unaffected, admin exempt) + disposable-email blocklist; analytics MAU, D1/D7 retention, 30d registrations trend in beta-stats.
+- Trust & Safety: moderation queue/dismiss, spam flags, AdminAuditLog recorded on admin actions; rate-limit 429 counters endpoint; announcements (MY/EN, publish/disable) API + MiniApp/Website banners; profile completion reminders MiniApp + bot.
+- Migration 20261215120000_trust_safety_announcements (additive). Docs ROLLBACK.md + MONITORING_RUNBOOK updated.
+- Tests: API 71/71, MiniApp 36/36, Web 28/28; build/typecheck/lint pass. No commit/deploy (parent).

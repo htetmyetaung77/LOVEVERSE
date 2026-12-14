@@ -565,3 +565,39 @@ p {
     transform: none;
   }
 }
+
+/* Announcement banner (under the site header) */
+.announcement-banner {
+  background: linear-gradient(120deg, rgba(255, 77, 141, 0.28), rgba(139, 92, 246, 0.28));
+  border-bottom: 1px solid rgba(255, 77, 141, 0.45);
+  backdrop-filter: blur(10px);
+}
+.announcement-inner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-block: 10px;
+}
+.announcement-icon {
+  flex: none;
+  font-size: 1.15rem;
+}
+.announcement-text {
+  flex: 1;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.announcement-dismiss {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--glass);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 0.95rem;
+}
+.announcement-dismiss:hover {
+  border-color: var(--pink);
+}

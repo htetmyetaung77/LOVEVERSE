@@ -27,6 +27,10 @@ function errorKey(error: unknown): string {
         return 'web.auth.error.betaFull';
       case 'inviteOnly':
         return 'web.auth.error.inviteOnly';
+      case 'registrationClosed':
+        return 'web.auth.error.registrationClosed';
+      case 'disposableEmail':
+        return 'web.auth.error.disposableEmail';
       case 'tooMany':
         return 'web.auth.error.tooMany';
       case 'feedbackLimit':

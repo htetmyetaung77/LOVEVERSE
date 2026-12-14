@@ -6,6 +6,7 @@ import {
   ApiError,
   apiBaseUrl,
   betaRegistrationErrorKind,
+  profileCompletionPercent,
   type Conversation,
   type DiscoverProfile,
   type Match,
@@ -22,7 +23,14 @@ import {
   telegramLanguage,
   telegramStartParam,
 } from './telegram';
-import { AdminBetaView, FeedbackView, InviteView, OnboardingView } from './Growth';
+import {
+  AdminBetaView,
+  AnnouncementBanner,
+  FeedbackView,
+  InviteView,
+  OnboardingView,
+  ProfileCompletionBanner,
+} from './Growth';
 
 type View =
   'discover' | 'matches' | 'chat' | 'profile' | 'premium' | 'invite' | 'feedback' | 'admin';
@@ -431,6 +439,8 @@ function DiscoverView({
 
   return (
     <section className="view">
+      <AnnouncementBanner api={api} locale={locale} />
+      <ProfileCompletionBanner api={api} locale={locale} onEdit={goProfile} />
       <div className="view-head">
         <div>
           <h2>{tr('app.discover.title')}</h2>
@@ -1077,21 +1087,17 @@ function ProfileView({
     .split(/[,၊]/)
     .map((s) => s.trim())
     .filter(Boolean);
-  const localCompletion = Math.round(
-    ([
-      form.displayName,
-      form.bio,
-      form.gender,
-      form.lookingFor,
-      interestList.length ? 'x' : '',
-      form.city,
-      form.countryCode,
-      form.photoUrl,
-    ].filter((v) => v.trim()).length /
-      8) *
-      100,
-  );
-  const completion = serverCompletion ?? localCompletion;
+  const completion = profileCompletionPercent({
+    displayName: form.displayName,
+    bio: form.bio,
+    gender: form.gender,
+    lookingFor: form.lookingFor,
+    interests: interestList,
+    city: form.city,
+    countryCode: form.countryCode,
+    photoUrl: form.photoUrl,
+    completion: serverCompletion,
+  });
 
   const set = (key: keyof ProfileForm) => (e: { target: { value: string } }) => {
     setForm((prev) => ({ ...prev, [key]: e.target.value }));
@@ -1568,15 +1574,19 @@ export default function App() {
       // turned away, not an app error.
       const betaKind = betaRegistrationErrorKind(err);
       setErrorKey(
-        betaKind === 'betaFull'
-          ? 'app.error.betaFull'
-          : betaKind === 'inviteOnly'
-            ? 'app.error.inviteOnly'
-            : err instanceof ApiError && err.status === 0
-              ? 'app.error.network'
-              : err instanceof ApiError && err.status === 401
-                ? 'app.error.sessionExpired'
-                : 'app.error.generic',
+        betaKind === 'registrationClosed'
+          ? 'app.error.registrationClosed'
+          : betaKind === 'disposableEmail'
+            ? 'app.error.disposableEmail'
+            : betaKind === 'betaFull'
+              ? 'app.error.betaFull'
+              : betaKind === 'inviteOnly'
+                ? 'app.error.inviteOnly'
+                : err instanceof ApiError && err.status === 0
+                  ? 'app.error.network'
+                  : err instanceof ApiError && err.status === 401
+                    ? 'app.error.sessionExpired'
+                    : 'app.error.generic',
       );
       setPhase('error');
     }

@@ -34,6 +34,35 @@ function openAppKeyboard(webAppUrl?: string): InlineKeyboard | undefined {
 
 const fill = (text: string, name: string) => text.replace('{name}', name);
 
+/**
+ * Bilingual profile-completion reminder for /profile, or null when
+ * the profile already has name + bio + city + gender + photo.
+ * Inline (not i18n catalog) so both languages always show together.
+ */
+export function profileCompletionReminder(
+  profile: {
+    displayName: string;
+    bio: string | null;
+    city: string | null;
+    gender: string;
+    photoUrl?: string | null;
+    photos?: string[];
+  } | null,
+): string | null {
+  const complete =
+    Boolean(profile?.displayName?.trim()) &&
+    Boolean(profile?.bio?.trim()) &&
+    Boolean(profile?.city?.trim()) &&
+    profile?.gender !== 'UNDISCLOSED' &&
+    Boolean(profile?.photoUrl || profile?.photos?.length);
+  if (complete) return null;
+  return '📝 Profile မပြည့်စုံသေးပါ — bio၊ မြို့နှင့် ဓာတ်ပုံ ဖြည့်ရင် match ပိုရနိုင်ပါတယ်။ / Your profile is incomplete — add a bio, city and photo to get more matches.';
+}
+
+/** Bilingual registration-closed message (beta gate REGISTRATION_CLOSED). */
+export const REGISTRATION_CLOSED_MESSAGE =
+  '🔒 မှတ်ပုံတင်ခြင်း ခဏပိတ်ထားပါတယ်။ နောက်မှ ပြန်ကြိုးစားပေးပါ။ / Registration is temporarily closed. Please try again later.';
+
 export function registerCommands(bot: Bot, deps: BotDeps): void {
   const flow = deps.flow;
 
@@ -199,6 +228,7 @@ export function registerCommands(bot: Bot, deps: BotDeps): void {
           s.bio ?? null,
           `${t(locale, 'bot.profile.role')}: ${s.role}`,
           `${t(locale, 'bot.profile.memberSince')}: ${s.memberSince.toISOString().slice(0, 10)}`,
+          profileCompletionReminder(user.profile),
         ]
           .filter(Boolean)
           .join('\n'),
@@ -452,14 +482,16 @@ export function registerCommands(bot: Bot, deps: BotDeps): void {
             } catch (err) {
               const code = flow.betaErrorCode(err);
               await ctx.reply(
-                t(
-                  locale,
-                  code === 'INVITE_ONLY' || code === 'INVALID_REFERRAL_CODE'
-                    ? 'bot.inviteOnly'
-                    : code === 'BETA_FULL'
-                      ? 'bot.betaFull'
-                      : 'bot.error',
-                ),
+                code === 'REGISTRATION_CLOSED'
+                  ? REGISTRATION_CLOSED_MESSAGE
+                  : t(
+                      locale,
+                      code === 'INVITE_ONLY' || code === 'INVALID_REFERRAL_CODE'
+                        ? 'bot.inviteOnly'
+                        : code === 'BETA_FULL'
+                          ? 'bot.betaFull'
+                          : 'bot.error',
+                    ),
               );
               return;
             }

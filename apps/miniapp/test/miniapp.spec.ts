@@ -9,10 +9,20 @@ import {
   normalizeConversations,
   normalizeDiscover,
   normalizeMatches,
+  announcementDismissKey,
+  announcementText,
   normalizeAdminFeedback,
   normalizeAdminHealth,
+  normalizeAnnouncements,
+  normalizeAuditLogs,
   normalizeBetaSettings,
   normalizeBetaStats,
+  normalizeCurrentAnnouncement,
+  normalizeModerationFlags,
+  normalizeModerationQueue,
+  normalizeRateLimits,
+  profileCompletionPercent,
+  shouldShowAnnouncement,
   normalizeInvite,
   normalizeMessages,
   normalizeProfile,
@@ -602,12 +612,14 @@ describe('Beta launch prep (settings, health, export, delete, gating errors)', (
     expect(await api.adminBetaSettings()).toEqual({
       maxUsers: null,
       inviteOnly: false,
+      registrationOpen: true,
       currentUsers: null,
       spotsRemaining: null,
     });
     expect(await api.updateAdminBetaSettings({ maxUsers: 1000, inviteOnly: true })).toEqual({
       maxUsers: 1000,
       inviteOnly: true,
+      registrationOpen: true,
       currentUsers: null,
       spotsRemaining: null,
     });
@@ -649,6 +661,7 @@ describe('Beta launch prep (settings, health, export, delete, gating errors)', (
     expect(normalizeBetaSettings({})).toEqual({
       maxUsers: null,
       inviteOnly: false,
+      registrationOpen: true,
       currentUsers: null,
       spotsRemaining: null,
     });
@@ -660,7 +673,13 @@ describe('Beta launch prep (settings, health, export, delete, gating errors)', (
         currentUsers: 42,
         spotsRemaining: null,
       }),
-    ).toEqual({ maxUsers: null, inviteOnly: true, currentUsers: 42, spotsRemaining: null });
+    ).toEqual({
+      maxUsers: null,
+      inviteOnly: true,
+      registrationOpen: true,
+      currentUsers: 42,
+      spotsRemaining: null,
+    });
     expect(normalizeAdminHealth({ status: 'degraded', database: 'down' }).checks).toEqual([
       { name: 'database', status: 'down', detail: null },
     ]);
@@ -728,6 +747,315 @@ describe('Beta launch prep (settings, health, export, delete, gating errors)', (
       'app.error.inviteOnly',
       'web.auth.error.betaFull',
       'web.auth.error.inviteOnly',
+    ];
+    for (const key of keys) {
+      expect(t('en', key), key).not.toBe(key);
+      expect(t('my', key), key).not.toBe(key);
+      expect(t('my', key), key).not.toBe(t('en', key));
+    }
+  });
+});
+
+describe('Admin ops + announcements (moderation, audit, rate, banner)', () => {
+  function recordingApi(handler: (url: string, init: RequestInit) => Response) {
+    const calls: { url: string; method: string; body: unknown }[] = [];
+    const fetchFn = vi.fn(async (url: string, init: RequestInit = {}) => {
+      calls.push({
+        url,
+        method: init.method ?? 'GET',
+        body: init.body ? JSON.parse(init.body as string) : undefined,
+      });
+      return handler(url, init);
+    });
+    return { api: new ApiClient('https://api.example', fetchFn as never, fakeStorage()), calls };
+  }
+
+  const ANN = {
+    id: 'a1',
+    titleMy: 'မြန်မာ ခေါင်းစဉ်',
+    bodyMy: 'မြန်မာ အကြောင်းအရာ',
+    titleEn: 'Hello',
+    bodyEn: 'Body',
+    published: true,
+  };
+
+  it('announcement normalizer handles contract, null, bare and empty shapes', () => {
+    expect(normalizeCurrentAnnouncement({ announcement: ANN })).toMatchObject({ id: 'a1' });
+    expect(normalizeCurrentAnnouncement({ announcement: null })).toBeNull();
+    expect(normalizeCurrentAnnouncement(ANN)).toMatchObject({ id: 'a1', published: true });
+    expect(normalizeCurrentAnnouncement({ announcement: { id: 'x' } })).toBeNull();
+    expect(normalizeCurrentAnnouncement(null)).toBeNull();
+    expect(normalizeCurrentAnnouncement({})).toBeNull();
+    expect(normalizeAnnouncements({ announcements: [ANN, { id: 'bad' }] })).toHaveLength(1);
+    expect(normalizeAnnouncements([ANN])).toHaveLength(1);
+    expect(normalizeAnnouncements(null)).toEqual([]);
+  });
+
+  it('banner logic: published + not dismissed, language-aware with fallback', () => {
+    const ann = normalizeCurrentAnnouncement({ announcement: ANN })!;
+    expect(shouldShowAnnouncement(ann, [])).toBe(true);
+    expect(shouldShowAnnouncement(ann, ['a1'])).toBe(false);
+    expect(shouldShowAnnouncement(ann, new Set(['a1']))).toBe(false);
+    expect(shouldShowAnnouncement({ ...ann, published: false }, [])).toBe(false);
+    expect(shouldShowAnnouncement(null, [])).toBe(false);
+    expect(announcementDismissKey('a1')).toBe('loveverse.announcement.dismissed.a1');
+    expect(announcementText(ann, 'my').title).toBe('မြန်မာ ခေါင်းစဉ်');
+    expect(announcementText(ann, 'en').title).toBe('Hello');
+    const enOnly = { ...ann, titleMy: null, bodyMy: null };
+    expect(announcementText(enOnly, 'my')).toEqual({ title: 'Hello', body: 'Body' });
+  });
+
+  it('announcement + moderation + admin endpoints hit contract paths', async () => {
+    const { api, calls } = recordingApi((url, init) => {
+      if (url.endsWith('/announcements/current')) return json(200, { announcement: ANN });
+      if (url.endsWith('/admin/announcements') && init.method === 'POST')
+        return json(201, { announcement: ANN });
+      if (url.endsWith('/admin/announcements/a1') && init.method === 'PUT') return json(200, ANN);
+      if (url.endsWith('/admin/announcements/a1') && init.method === 'DELETE')
+        return json(200, { deleted: true });
+      if (url.endsWith('/admin/announcements')) return json(200, { announcements: [ANN] });
+      if (url.endsWith('/admin/moderation/queue')) return json(200, { reports: [] });
+      if (url.includes('/dismiss')) return json(200, { dismissed: true });
+      if (url.includes('/ban') || url.includes('/unban')) return json(200, { user: { id: 'u9' } });
+      if (url.endsWith('/admin/moderation/flags')) return json(200, { flaggedUsers: [] });
+      if (url.endsWith('/admin/audit-logs')) return json(200, []);
+      if (url.endsWith('/admin/rate-limits')) return json(200, { total429: 0, byRoute: [] });
+      return json(404, { message: 'nope' });
+    });
+    expect((await api.currentAnnouncement())?.id).toBe('a1');
+    expect(await api.adminAnnouncements()).toHaveLength(1);
+    const input = { titleMy: 't', bodyMy: 'b', titleEn: '', bodyEn: '', published: true };
+    await api.createAnnouncement(input);
+    await api.updateAnnouncement('a1', input);
+    await api.deleteAnnouncement('a1');
+    await api.adminModerationQueue();
+    await api.dismissReport('r1');
+    await api.banUser('u9');
+    await api.unbanUser('u9');
+    await api.adminModerationFlags();
+    await api.adminAuditLogs();
+    await api.adminRateLimits();
+    expect(calls.map((c) => `${c.method} ${c.url.replace('https://api.example', '')}`)).toEqual([
+      'GET /announcements/current',
+      'GET /admin/announcements',
+      'POST /admin/announcements',
+      'PUT /admin/announcements/a1',
+      'DELETE /admin/announcements/a1',
+      'GET /admin/moderation/queue',
+      'POST /admin/moderation/reports/r1/dismiss',
+      'POST /admin/users/u9/ban',
+      'POST /admin/users/u9/unban',
+      'GET /admin/moderation/flags',
+      'GET /admin/audit-logs',
+      'GET /admin/rate-limits',
+    ]);
+    expect(calls[2].body).toEqual(input);
+  });
+
+  it('moderation queue normalizes wrapped and bare arrays, drops id-less rows', () => {
+    const report = {
+      id: 'r1',
+      reason: 'spam',
+      createdAt: '2026-12-15T00:00:00Z',
+      reporter: { id: 'u1', displayName: 'Thiri' },
+      reported: { id: 'u2', displayName: 'Ko', isBanned: false },
+      reportedReportCount: 3,
+    };
+    for (const payload of [{ reports: [report] }, [report]]) {
+      expect(normalizeModerationQueue(payload)).toEqual([
+        expect.objectContaining({
+          id: 'r1',
+          reason: 'spam',
+          reporter: { id: 'u1', displayName: 'Thiri' },
+          reported: { id: 'u2', displayName: 'Ko', isBanned: false },
+          reportedReportCount: 3,
+        }),
+      ]);
+    }
+    expect(normalizeModerationQueue([{ reason: 'spam' }])).toEqual([]);
+    expect(normalizeModerationQueue(null)).toEqual([]);
+  });
+
+  it('flags, audit and rate-limit normalizers tolerate shape variations', () => {
+    expect(
+      normalizeModerationFlags({
+        flaggedUsers: [{ id: 'u2', displayName: 'Ko', reportCount: 4, reasons: ['spam', 7] }],
+        rapidRegistrations: [{ id: 'x' }, { id: 'y' }],
+        newAccountsNoProfile: 5,
+      }),
+    ).toEqual({
+      flaggedUsers: [
+        { id: 'u2', displayName: 'Ko', reportCount: 4, reasons: ['spam'], isBanned: false },
+      ],
+      rapidRegistrations: 2,
+      newAccountsNoProfile: 5,
+    });
+    expect(normalizeModerationFlags(null)).toEqual({
+      flaggedUsers: [],
+      rapidRegistrations: null,
+      newAccountsNoProfile: null,
+    });
+
+    const log = {
+      id: 'l1',
+      action: 'USER_BANNED',
+      targetType: 'user',
+      targetId: 'u2',
+      admin: { id: 'admin1', displayName: 'Boss' },
+      createdAt: '2026-12-15T00:00:00Z',
+    };
+    expect(normalizeAuditLogs({ logs: [log] })[0]).toMatchObject({
+      action: 'USER_BANNED',
+      adminLabel: 'Boss',
+    });
+    expect(normalizeAuditLogs([{ ...log, admin: 'boss@example.com' }])[0].adminLabel).toBe(
+      'boss@example.com',
+    );
+    expect(normalizeAuditLogs(null)).toEqual([]);
+
+    expect(
+      normalizeRateLimits({
+        total429: 9,
+        byRoute: [
+          { route: '/auth/login', count: 2 },
+          { route: '/discover', count: 7 },
+        ],
+        since: '2026-12-15T00:00:00Z',
+      }),
+    ).toEqual({
+      total429: 9,
+      byRoute: [
+        { route: '/discover', count: 7 },
+        { route: '/auth/login', count: 2 },
+      ],
+      since: '2026-12-15T00:00:00Z',
+    });
+    expect(normalizeRateLimits({ byRoute: { '/auth/login': 3 } })).toMatchObject({
+      total429: 3,
+      byRoute: [{ route: '/auth/login', count: 3 }],
+    });
+    expect(normalizeRateLimits(null)).toEqual({ total429: 0, byRoute: [], since: null });
+  });
+
+  it('beta stats: MAU, retention (ratio + percent) and trend; absent stays null/empty', () => {
+    const stats = normalizeBetaStats({
+      totalUsers: 100,
+      mau: 80,
+      retention: {
+        d1: { cohort: 50, retained: 20, rate: 0.4 },
+        d7: { cohort: 40, retained: 10, rate: 25 },
+      },
+      registrationsTrend: [
+        { date: '2026-12-14', count: 5 },
+        { date: '2026-12-15', count: 8 },
+        { count: 1 },
+      ],
+    });
+    expect(stats.mau).toBe(80);
+    expect(stats.retention).toEqual({
+      d1: { cohort: 50, retained: 20, rate: 0.4 },
+      d7: { cohort: 40, retained: 10, rate: 0.25 },
+    });
+    expect(stats.registrationsTrend).toEqual([
+      { date: '2026-12-14', count: 5 },
+      { date: '2026-12-15', count: 8 },
+    ]);
+    const legacy = normalizeBetaStats({ totalUsers: 10 });
+    expect(legacy.mau).toBeNull();
+    expect(legacy.retention).toBeNull();
+    expect(legacy.registrationsTrend).toEqual([]);
+    // Rate derived from cohort/retained when the API omits it.
+    expect(
+      normalizeBetaStats({ retention: { d1: { cohort: 10, retained: 3 } } }).retention?.d1?.rate,
+    ).toBe(0.3);
+  });
+
+  it('beta settings registrationOpen defaults open and round-trips on save', async () => {
+    expect(normalizeBetaSettings({}).registrationOpen).toBe(true);
+    expect(normalizeBetaSettings({ registrationOpen: false }).registrationOpen).toBe(false);
+    const { api, calls } = recordingApi(() =>
+      json(200, { maxUsers: 0, inviteOnly: false, registrationOpen: false }),
+    );
+    const saved = await api.updateAdminBetaSettings({
+      maxUsers: null,
+      inviteOnly: false,
+      registrationOpen: false,
+    });
+    expect(saved.registrationOpen).toBe(false);
+    expect(calls[0].body).toEqual({ maxUsers: 0, inviteOnly: false, registrationOpen: false });
+  });
+
+  it('registration-closed and disposable-email errors classify distinctly', () => {
+    expect(betaRegistrationErrorKind(new ApiError(403, 'x', 'REGISTRATION_CLOSED'))).toBe(
+      'registrationClosed',
+    );
+    expect(betaRegistrationErrorKind(new ApiError(403, 'Registration is closed'))).toBe(
+      'registrationClosed',
+    );
+    expect(betaRegistrationErrorKind(new ApiError(400, 'x', 'DISPOSABLE_EMAIL'))).toBe(
+      'disposableEmail',
+    );
+    expect(
+      betaRegistrationErrorKind(new ApiError(400, 'Disposable email addresses are not allowed')),
+    ).toBe('disposableEmail');
+    // Beta cap still wins when the code says so, even if wording mentions closed.
+    expect(betaRegistrationErrorKind(new ApiError(403, 'Registration closed', 'BETA_FULL'))).toBe(
+      'betaFull',
+    );
+  });
+
+  it('profile completion: server value wins, else 8-field local calc', () => {
+    const base = {
+      displayName: 'Thiri',
+      bio: null,
+      gender: 'FEMALE',
+      lookingFor: null,
+      interests: ['Music'],
+      city: null,
+      countryCode: 'MM',
+      photoUrl: null,
+      completion: null,
+    };
+    expect(profileCompletionPercent(base)).toBe(50);
+    expect(profileCompletionPercent({ ...base, completion: 90 })).toBe(90);
+    expect(
+      profileCompletionPercent({
+        ...base,
+        bio: 'hi',
+        lookingFor: 'MALE',
+        city: 'Yangon',
+        photoUrl: 'https://x/y.jpg',
+      }),
+    ).toBe(100);
+  });
+
+  it('admin ops UI strings exist in Myanmar and English', () => {
+    const keys = [
+      'app.announcement.dismiss',
+      'app.profile.reminderTitle',
+      'app.profile.reminderBody',
+      'app.profile.reminderCta',
+      'app.error.registrationClosed',
+      'app.error.disposableEmail',
+      'app.admin.mau',
+      'app.admin.retentionD1',
+      'app.admin.retentionD7',
+      'app.admin.trendTitle',
+      'app.admin.registrationOpen',
+      'app.admin.moderationTitle',
+      'app.admin.dismissReport',
+      'app.admin.banUser',
+      'app.admin.flagsTitle',
+      'app.admin.auditTitle',
+      'app.admin.rateTitle',
+      'app.admin.announceTitle',
+      'app.admin.announceTitleMy',
+      'app.admin.announceBodyEn',
+      'app.admin.announceCreate',
+      'app.admin.announceDelete',
+      'web.announcement.dismiss',
+      'web.auth.error.registrationClosed',
+      'web.auth.error.disposableEmail',
     ];
     for (const key of keys) {
       expect(t('en', key), key).not.toBe(key);

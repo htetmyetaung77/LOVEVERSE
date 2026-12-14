@@ -18,6 +18,8 @@ export class UpdateBetaSettingsDto {
   @IsOptional() @IsBoolean() registrationOpen?: boolean;
   /** Daily Picks per user per day. */
   @IsOptional() @IsInt() @Min(1) @Max(20) dailyPicksLimit?: number;
+  /** Max decoded voice-intro upload size in bytes (default 2 MiB). */
+  @IsOptional() @IsInt() @Min(1) @Max(6_000_000) voiceIntroMaxBytes?: number;
   /** Temporary maintenance notice ON/OFF (default OFF; admins bypass). */
   @IsOptional() @IsBoolean() maintenanceMode?: boolean;
   @IsOptional()

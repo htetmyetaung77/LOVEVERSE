@@ -36,7 +36,12 @@ type Viewer = User & {
     maxAge: number;
   } | null;
 };
-type PickWithCandidate = DailyPick & { candidate: User & { profile: Profile | null } };
+type PickWithCandidate = DailyPick & {
+  candidate: User & {
+    profile: Profile | null;
+    voiceIntro: { durationSec: number } | null;
+  };
+};
 
 const normalize = (value: string) => value.trim().toLowerCase();
 
@@ -124,7 +129,11 @@ export class DailyPicksService {
   ) {
     return db.dailyPick.findMany({
       where: { userId, dateKey },
-      include: { candidate: { include: { profile: true } } },
+      include: {
+        candidate: {
+          include: { profile: true, voiceIntro: { select: { durationSec: true } } },
+        },
+      },
       orderBy: [{ score: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }],
     });
   }
@@ -255,7 +264,11 @@ export class DailyPicksService {
       (await compatibilityScoresFor(this.prisma, userId, [candidateId])).get(candidateId) ?? null;
     const pick = await this.prisma.dailyPick.findUnique({
       where: { id: pickId },
-      include: { candidate: { include: { profile: true } } },
+      include: {
+        candidate: {
+          include: { profile: true, voiceIntro: { select: { durationSec: true } } },
+        },
+      },
     });
     if (!pick) throw new NotFoundException('Daily pick not found');
     if (pick.userId !== userId) throw new ForbiddenException('This daily pick is not yours');
@@ -279,7 +292,11 @@ export class DailyPicksService {
     if (!claimed.count) {
       const current = await this.prisma.dailyPick.findUniqueOrThrow({
         where: { id: pickId },
-        include: { candidate: { include: { profile: true } } },
+        include: {
+          candidate: {
+            include: { profile: true, voiceIntro: { select: { durationSec: true } } },
+          },
+        },
       });
       return {
         pick: this.pickResponse(current, await compatFor(current.candidateId)),

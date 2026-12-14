@@ -376,6 +376,7 @@ export class AuthService {
       storyViews,
       storyReactions,
       quizSubmission,
+      voiceIntro,
     ] = await Promise.all([
       this.prisma.swipe.findMany({
         where: { swiperId: userId },
@@ -416,6 +417,7 @@ export class AuthService {
           id: true,
           reportedId: true,
           storyId: true,
+          voiceIntroId: true,
           reason: true,
           details: true,
           status: true,
@@ -472,6 +474,17 @@ export class AuthService {
       this.prisma.userQuizSubmission.findUnique({
         where: { userId },
         select: { answers: true, completedAt: true, createdAt: true, updatedAt: true },
+      }),
+      // Own voice intro: metadata only — never the audio bytes/key.
+      this.prisma.voiceIntro.findUnique({
+        where: { userId },
+        select: {
+          contentType: true,
+          sizeBytes: true,
+          durationSec: true,
+          createdAt: true,
+          updatedAt: true,
+        },
       }),
     ]);
     const cap = <T>(rows: T[]) => rows.slice(0, LIMIT);
@@ -566,6 +579,16 @@ export class AuthService {
       storyViews: cap(storyViews),
       storyReactions: cap(storyReactions),
       quiz: quizSubmission,
+      voiceIntro: voiceIntro
+        ? {
+            playbackPath: `/profile/voice-intro/${userId}/audio`,
+            contentType: voiceIntro.contentType,
+            sizeBytes: voiceIntro.sizeBytes,
+            durationSec: voiceIntro.durationSec,
+            createdAt: voiceIntro.createdAt,
+            updatedAt: voiceIntro.updatedAt,
+          }
+        : null,
       reportsMade: cap(reports),
       blocksMade: cap(blocks),
       truncated,
@@ -636,6 +659,9 @@ export class AuthService {
       await tx.story.deleteMany({ where: { userId } });
       // Compatibility-quiz answers are personal data: remove them too.
       await tx.userQuizSubmission.deleteMany({ where: { userId } });
+      // Voice intro bytes likewise. Reports about it survive with
+      // voiceIntroId nulled (voiceIntroKey snapshot kept for history).
+      await tx.voiceIntro.deleteMany({ where: { userId } });
       await tx.profile.deleteMany({ where: { userId } });
       await tx.preferences.deleteMany({ where: { userId } });
       await tx.privacySettings.deleteMany({ where: { userId } });

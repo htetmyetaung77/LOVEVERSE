@@ -64,6 +64,19 @@ import {
   quizAnsweredCount,
   quizProgressPercent,
   toggleQuizAnswer,
+  VOICE_FILE_ACCEPT,
+  VOICE_MAX_DURATION_SEC,
+  adminVoiceIntroAudioPath,
+  formatVoiceBytes,
+  formatVoiceTime,
+  isSupportedVoiceFile,
+  normalizeAdminVoiceIntroReports,
+  normalizeMyVoiceIntro,
+  normalizeVoiceIntroStats,
+  pickRecordingMimeType,
+  validateVoiceDuration,
+  voiceDurationForUpload,
+  voicePlaybackPath,
 } from '../src/api';
 import { countdownLabel, scorePercent } from '../src/DailyPicks';
 import {
@@ -2165,5 +2178,331 @@ describe('Compatibility Quiz (contract, helpers, admin, i18n)', () => {
     expect(t('my', 'quiz.title')).not.toBe(t('en', 'quiz.title'));
     expect(t('en', 'quiz.compatibility.badge')).toContain('{score}');
     expect(t('en', 'quiz.questionOf')).toContain('{current}');
+  });
+});
+
+describe('Voice Intro (helpers, normalizers, client, i18n)', () => {
+  it('prefers audio/mp4, then ogg, and never falls back to webm', () => {
+    expect(pickRecordingMimeType(() => true)).toBe('audio/mp4');
+    expect(pickRecordingMimeType((m) => m.startsWith('audio/ogg'))).toBe('audio/ogg;codecs=opus');
+    expect(pickRecordingMimeType((m) => m === 'audio/ogg')).toBe('audio/ogg');
+    // Chrome-style webm-only support must report unsupported, not record webm.
+    expect(pickRecordingMimeType((m) => m.includes('webm'))).toBeNull();
+    expect(pickRecordingMimeType(() => false)).toBeNull();
+  });
+
+  it('accepts only M4A/MP3/AAC/OGG files and validates duration', () => {
+    expect(VOICE_FILE_ACCEPT).toBe('.m4a,.mp3,.aac,.ogg');
+    expect(VOICE_MAX_DURATION_SEC).toBe(30);
+    for (const name of ['a.m4a', 'a.mp3', 'a.aac', 'a.ogg', 'A.M4A']) {
+      expect(isSupportedVoiceFile({ name, type: '' }), name).toBe(true);
+    }
+    expect(isSupportedVoiceFile({ name: 'a.webm', type: 'audio/webm' })).toBe(false);
+    expect(isSupportedVoiceFile({ name: 'a.wav', type: 'audio/wav' })).toBe(false);
+    expect(validateVoiceDuration(30)).toBeNull();
+    expect(validateVoiceDuration(31)).toBe('tooLong');
+    expect(validateVoiceDuration(0)).toBe('invalid');
+    expect(voiceDurationForUpload(12.4)).toBe(12);
+    expect(voiceDurationForUpload(0.2)).toBe(1);
+    expect(formatVoiceTime(75)).toBe('1:15');
+    expect(formatVoiceTime(null)).toBe('0:00');
+    expect(voicePlaybackPath('u 1')).toBe('/profile/voice-intro/u%201/audio');
+    expect(voicePlaybackPath(null)).toBeNull();
+  });
+
+  it('normalizes me / profile / discover / daily-picks voice fields', () => {
+    expect(
+      normalizeMyVoiceIntro({
+        hasVoiceIntro: true,
+        durationSec: 14,
+        playbackPath: '/profile/voice-intro/u1/audio',
+      }),
+    ).toEqual({
+      hasVoiceIntro: true,
+      durationSec: 14,
+      playbackPath: '/profile/voice-intro/u1/audio',
+    });
+    expect(normalizeMyVoiceIntro({ hasVoiceIntro: false }).hasVoiceIntro).toBe(false);
+    expect(normalizeMyVoiceIntro(null).hasVoiceIntro).toBe(false);
+
+    const profile = normalizeProfile({
+      displayName: 'Thiri',
+      hasVoiceIntro: true,
+      voiceIntro: { durationSec: 11, playbackPath: '/profile/voice-intro/u1/audio' },
+    });
+    expect(profile.hasVoiceIntro).toBe(true);
+    expect(profile.voiceIntro?.durationSec).toBe(11);
+    expect(normalizeProfile({ displayName: 'Aung', voiceIntro: null }).hasVoiceIntro).toBe(false);
+
+    const discover = normalizeDiscover([
+      {
+        id: 'u2',
+        displayName: 'Thiri',
+        hasVoiceIntro: true,
+        voiceIntro: { durationSec: 8, playbackPath: '/profile/voice-intro/u2/audio' },
+      },
+      { id: 'u3', displayName: 'Aung' },
+    ]);
+    expect(discover[0].hasVoiceIntro).toBe(true);
+    expect(discover[0].voiceIntro?.playbackPath).toBe('/profile/voice-intro/u2/audio');
+    expect(discover[1].hasVoiceIntro).toBe(false);
+    expect(discover[1].voiceIntro).toBeNull();
+
+    const picks = normalizeDailyPicks({
+      picks: [
+        {
+          id: 'p1',
+          candidate: {
+            userId: 'u2',
+            hasVoiceIntro: true,
+            voiceIntro: { durationSec: 8, playbackPath: '/profile/voice-intro/u2/audio' },
+          },
+        },
+        {
+          id: 'p2',
+          hasVoiceIntro: true,
+          voiceIntro: { durationSec: 7, playbackPath: '/profile/voice-intro/u3/audio' },
+          candidate: { userId: 'u3' },
+        },
+      ],
+    });
+    expect(picks.picks[0].candidate.hasVoiceIntro).toBe(true);
+    expect(picks.picks[1].candidate.voiceIntro?.durationSec).toBe(7);
+  });
+
+  function voiceApi(handler: (url: string, init: RequestInit) => Response) {
+    const calls: { url: string; method: string; body: unknown; auth?: string }[] = [];
+    const fetchFn = vi.fn(async (url: string, init: RequestInit = {}) => {
+      calls.push({
+        url,
+        method: init.method ?? 'GET',
+        body: init.body ? JSON.parse(init.body as string) : undefined,
+        auth: (init.headers as Record<string, string> | undefined)?.authorization,
+      });
+      if (url.endsWith('/auth/telegram')) {
+        return json(200, {
+          user: { id: 'u1', email: null, role: 'USER', emailVerified: null },
+          tokens: { accessToken: 'acc', refreshToken: 'ref' },
+        });
+      }
+      return handler(url, init);
+    });
+    return { api: new ApiClient('https://api.example', fetchFn as never, fakeStorage()), calls };
+  }
+
+  it('me / upload / delete / report hit the contract routes with auth', async () => {
+    const { api, calls } = voiceApi((url) =>
+      url.endsWith('/profile/voice-intro/me')
+        ? json(200, {
+            hasVoiceIntro: true,
+            durationSec: 14,
+            playbackPath: '/profile/voice-intro/u1/audio',
+          })
+        : json(200, { ok: true }),
+    );
+    await api.telegramLogin('init-data');
+    expect((await api.getMyVoiceIntro()).durationSec).toBe(14);
+    const uploaded = await api.uploadVoiceIntro(
+      new Blob([new Uint8Array([104, 105])], { type: 'audio/mp4' }),
+      12.4,
+    );
+    expect(uploaded.hasVoiceIntro).toBe(true);
+    expect(uploaded.durationSec).toBe(12);
+    expect((await api.deleteVoiceIntro()).hasVoiceIntro).toBe(false);
+    await api.reportVoiceIntro('u2', 'inappropriate');
+
+    expect(calls[1]).toMatchObject({
+      url: 'https://api.example/profile/voice-intro/me',
+      method: 'GET',
+      auth: 'Bearer acc',
+    });
+    expect(calls[2]).toMatchObject({
+      url: 'https://api.example/profile/voice-intro',
+      method: 'POST',
+      body: { audioBase64: 'aGk=', durationSec: 12 },
+      auth: 'Bearer acc',
+    });
+    expect(calls[3]).toMatchObject({
+      url: 'https://api.example/profile/voice-intro',
+      method: 'DELETE',
+    });
+    expect(calls[4]).toMatchObject({
+      url: 'https://api.example/profile/voice-intro/u2/report',
+      method: 'POST',
+      body: { reason: 'inappropriate' },
+    });
+  });
+
+  it('upload rejects empty / over-long audio before any request', async () => {
+    const { api, calls } = voiceApi(() => json(200, {}));
+    await expect(
+      api.uploadVoiceIntro(new Blob([], { type: 'audio/mp4' }), 5),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      api.uploadVoiceIntro(new Blob(['x'], { type: 'audio/mp4' }), 45),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('fetchVoiceIntroObjectUrl sends auth and returns a blob URL (uncached)', async () => {
+    let n = 0;
+    const createObjectURL = vi.fn(() => `blob:voice-${++n}`);
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() }));
+    try {
+      const { api, calls } = voiceApi(
+        () => new Response(new Blob(['m4a-bytes'], { type: 'audio/mp4' }), { status: 200 }),
+      );
+      await api.telegramLogin('init-data');
+      expect(await api.fetchVoiceIntroObjectUrl('/profile/voice-intro/u2/audio')).toBe(
+        'blob:voice-1',
+      );
+      // A replaced intro reuses the path, so playback must re-fetch.
+      expect(await api.fetchVoiceIntroObjectUrl('/profile/voice-intro/u2/audio')).toBe(
+        'blob:voice-2',
+      );
+      expect(calls[1]).toMatchObject({
+        url: 'https://api.example/profile/voice-intro/u2/audio',
+        method: 'GET',
+        auth: 'Bearer acc',
+      });
+      expect(await api.fetchVoiceIntroObjectUrl('https://cdn.example/a.m4a')).toBe(
+        'https://cdn.example/a.m4a',
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('normalizes admin voice stats / reports (incl. replaced intro)', () => {
+    expect(
+      normalizeVoiceIntroStats({
+        totalVoiceIntros: 12,
+        usersWithVoiceIntro: 12,
+        totalSizeBytes: 1234567,
+        averageDurationSec: 14.25,
+        byContentType: { 'audio/ogg': 3, 'audio/mp4': 9, junk: 'x' },
+        uploadsLast24h: 2,
+        voiceIntroReports: 4,
+        openVoiceIntroReports: 1,
+        maxBytes: 6291456,
+      }),
+    ).toEqual({
+      total: 12,
+      users: 12,
+      totalSizeBytes: 1234567,
+      averageDurationSec: 14.25,
+      byContentType: [
+        { contentType: 'audio/mp4', count: 9 },
+        { contentType: 'audio/ogg', count: 3 },
+      ],
+      uploadsLast24h: 2,
+      reports: 4,
+      openReports: 1,
+      maxBytes: 6291456,
+    });
+    expect(normalizeVoiceIntroStats(null).total).toBeNull();
+    expect(formatVoiceBytes(512)).toBe('512 B');
+    expect(formatVoiceBytes(1536)).toBe('1.5 KB');
+    expect(formatVoiceBytes(1234567)).toBe('1.2 MB');
+    expect(formatVoiceBytes(null)).toBe('—');
+    expect(adminVoiceIntroAudioPath('u 1')).toBe('/admin/voice-intros/u%201/audio');
+
+    const reports = normalizeAdminVoiceIntroReports({
+      reports: [
+        {
+          id: 'r1',
+          voiceIntroId: 'v1',
+          voiceIntro: { id: 'v1', durationSec: 9, contentType: 'audio/mp4' },
+          reason: 'inappropriate',
+          details: 'bad words',
+          status: 'OPEN',
+          createdAt: '2026-12-15T00:00:00.000Z',
+          reporter: { id: 'u9', displayName: 'Reporter' },
+          reported: { id: 'u2', displayName: 'Reported', hasVoiceIntro: true },
+        },
+        {
+          // Reported recording replaced: voiceIntro null, user has a new one.
+          id: 'r2',
+          voiceIntroId: null,
+          voiceIntro: null,
+          reason: 'spam',
+          details: null,
+          status: 'REVIEWED',
+          createdAt: '2026-12-14T00:00:00.000Z',
+          reporter: { id: 'u9', displayName: 'Reporter' },
+          reported: { id: 'u3', displayName: 'Replaced', hasVoiceIntro: true },
+        },
+        { id: '', reported: { id: 'u4' } },
+      ],
+    });
+    expect(reports).toHaveLength(2);
+    expect(reports[0]).toMatchObject({
+      isCurrentIntro: true,
+      durationSec: 9,
+      contentType: 'audio/mp4',
+      status: 'OPEN',
+      reported: { id: 'u2', displayName: 'Reported', hasVoiceIntro: true },
+    });
+    expect(reports[1]).toMatchObject({
+      isCurrentIntro: false,
+      voiceIntroId: null,
+      durationSec: null,
+      reported: { id: 'u3', hasVoiceIntro: true },
+    });
+    expect(normalizeAdminVoiceIntroReports(null)).toEqual([]);
+  });
+
+  it('admin voice stats / reports / delete / audio hit the contract routes', async () => {
+    const createObjectURL = vi.fn(() => 'blob:admin-voice');
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() }));
+    try {
+      const { api, calls } = voiceApi((url) =>
+        url.includes('/admin/voice-intros/stats')
+          ? json(200, { totalVoiceIntros: 3, openVoiceIntroReports: 1 })
+          : url.includes('/admin/voice-intros/reports')
+            ? json(200, { reports: [] })
+            : url.endsWith('/audio')
+              ? new Response(new Blob(['m4a'], { type: 'audio/mp4' }), { status: 200 })
+              : json(200, { deleted: true }),
+      );
+      await api.telegramLogin('init-data');
+      expect((await api.adminVoiceIntroStats()).total).toBe(3);
+      expect(await api.adminVoiceIntroReports('OPEN')).toEqual([]);
+      expect(await api.adminVoiceIntroReports()).toEqual([]);
+      await api.adminDeleteVoiceIntro('u2');
+      expect(await api.adminVoiceIntroAudioObjectUrl('u2')).toBe('blob:admin-voice');
+
+      expect(calls[1]).toMatchObject({
+        url: 'https://api.example/admin/voice-intros/stats',
+        method: 'GET',
+      });
+      expect(calls[2].url).toBe('https://api.example/admin/voice-intros/reports?status=OPEN');
+      expect(calls[3].url).toBe('https://api.example/admin/voice-intros/reports');
+      expect(calls[4]).toMatchObject({
+        url: 'https://api.example/admin/voice-intros/u2',
+        method: 'DELETE',
+      });
+      expect(calls[5]).toMatchObject({
+        url: 'https://api.example/admin/voice-intros/u2/audio',
+        method: 'GET',
+      });
+      for (const call of calls.slice(1)) expect(call.auth).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('voice.* i18n keys exist in Myanmar and English with parity', () => {
+    const keys = (locale: 'en' | 'my') =>
+      Object.keys(catalogs[locale])
+        .filter((key) => key.startsWith('voice.'))
+        .sort();
+    expect(keys('en').length).toBeGreaterThanOrEqual(40);
+    expect(keys('my')).toEqual(keys('en'));
+    for (const key of keys('en')) {
+      expect(t('en', key).trim(), key).not.toBe('');
+      expect(t('my', key).trim(), key).not.toBe('');
+      expect(t('my', key), key).not.toBe(t('en', key));
+    }
   });
 });

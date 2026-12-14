@@ -39,6 +39,7 @@ import { DailyPicksView } from './DailyPicks';
 import { CompatibilityBadge, CompatibilitySheet, QuizCtaBanner, QuizView } from './Quiz';
 import { StoriesRow } from './Stories';
 import { usePhotoSrc } from './photo';
+import { VoiceIntroSection, VoicePlayer } from './Voice';
 
 type View =
   | 'discover'
@@ -280,6 +281,7 @@ function DiscoverCard({
   leaving,
   onSafety,
   onCompatibility,
+  notify,
   onPointerDown,
   onPointerMove,
   onPointerUp,
@@ -291,6 +293,7 @@ function DiscoverCard({
   leaving?: SwipeAction | null;
   onSafety?: () => void;
   onCompatibility?: () => void;
+  notify?: (msg: string) => void;
   onPointerDown?: (e: React.PointerEvent) => void;
   onPointerMove?: (e: React.PointerEvent) => void;
   onPointerUp?: () => void;
@@ -383,6 +386,16 @@ function DiscoverCard({
           </div>
         )}
         {profile.bio && <p className="bio">{profile.bio}</p>}
+        {!behind && locale && (profile.hasVoiceIntro || profile.voiceIntro) && (
+          <VoicePlayer
+            api={api}
+            locale={locale}
+            userId={profile.id}
+            voiceIntro={profile.voiceIntro}
+            reportable
+            notify={notify}
+          />
+        )}
       </div>
     </article>
   );
@@ -559,6 +572,7 @@ function DiscoverView({
               key={top.id}
               profile={top}
               locale={locale}
+              notify={notify}
               onCompatibility={() => setCompatTarget(top)}
               drag={drag ?? undefined}
               leaving={leaving}
@@ -1522,6 +1536,8 @@ function ProfileView({
           {saving ? tr('app.profile.saving') : tr('app.profile.save')}
         </button>
       </form>
+
+      <VoiceIntroSection api={api} locale={locale} userId={user?.id} notify={notify} />
 
       <button className="card premium-banner" onClick={openPremium}>
         <span className="premium-banner-icon">👑</span>

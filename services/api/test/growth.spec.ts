@@ -432,6 +432,7 @@ describe('Beta growth', () => {
         inviteOnly: false,
         registrationOpen: true,
         dailyPicksLimit: 5,
+        voiceIntroMaxBytes: 2097152,
         maintenanceMode: false,
         maintenanceMessageMy: expect.stringContaining('ပြုပြင်ထိန်းသိမ်းနေပါသည်'),
         maintenanceMessageEn: expect.stringContaining('under maintenance'),

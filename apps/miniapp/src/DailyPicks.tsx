@@ -11,6 +11,7 @@ import {
   type PublicUser,
 } from './api';
 import { usePhotoSrc } from './photo';
+import { VoicePlayer } from './Voice';
 import { CompatibilityBadge, CompatibilitySheet, QuizCtaBanner } from './Quiz';
 
 const hueOf = (seed: string) =>
@@ -40,6 +41,7 @@ function PickCard({
   locale,
   pick,
   busy,
+  notify,
   onAction,
   onCompatibility,
 }: {
@@ -47,6 +49,7 @@ function PickCard({
   locale: Locale;
   pick: DailyPick;
   busy: boolean;
+  notify: (msg: string) => void;
   onAction: (pick: DailyPick, action: DailyPickAction) => void;
   onCompatibility: (pick: DailyPick) => void;
 }) {
@@ -101,6 +104,16 @@ function PickCard({
         </h3>
         {place && <p className="muted small">📍 {place}</p>}
         {c.bio && <p className="pick-bio">{c.bio}</p>}
+        {(c.hasVoiceIntro || c.voiceIntro) && (
+          <VoicePlayer
+            api={api}
+            locale={locale}
+            userId={c.id}
+            voiceIntro={c.voiceIntro}
+            reportable
+            notify={notify}
+          />
+        )}
         {c.interests.length > 0 && (
           <div className="chips">
             {c.interests.slice(0, 6).map((interest) => (
@@ -352,6 +365,7 @@ export function DailyPicksView({
               locale={locale}
               pick={pick}
               busy={busyId === pick.id}
+              notify={notify}
               onAction={(p, a) => void act(p, a)}
               onCompatibility={setCompatPick}
             />

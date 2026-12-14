@@ -5,6 +5,7 @@ import {
   ApiError,
   announcementDismissKey,
   announcementText,
+  formatVoiceBytes,
   profileCompletionPercent,
   shouldShowAnnouncement,
   type AdminFeedback,
@@ -21,11 +22,15 @@ import {
   type ModerationFlags,
   type ModerationReport,
   type RateLimitStats,
+  type AdminVoiceIntroReport,
   type ReferralStats,
   type StoriesStats,
+  type VoiceIntroReportStatus,
+  type VoiceIntroStats,
 } from './api';
 import { openTelegramLink } from './telegram';
 import { AdminQuizSection } from './Quiz';
+import { AdminVoicePlayer } from './Voice';
 
 type Tr = (key: string) => string;
 const trOf =
@@ -1045,6 +1050,252 @@ function AnnouncementManager({
   );
 }
 
+// ---- Admin voice intros: stats + reported intros (play / remove) ----
+
+const VOICE_REPORT_FILTERS: (VoiceIntroReportStatus | '')[] = [
+  '',
+  'OPEN',
+  'REVIEWED',
+  'RESOLVED',
+  'DISMISSED',
+];
+
+function voiceReportStatusLabel(tr: Tr, status: string): string {
+  const key = `voice.admin.status${status.charAt(0)}${status.slice(1).toLowerCase()}`;
+  const label = tr(key);
+  return label === key ? status : label;
+}
+
+function VoiceIntroAdminSection({
+  api,
+  locale,
+  notify,
+}: {
+  api: ApiClient;
+  locale: Locale;
+  notify: (msg: string) => void;
+}) {
+  const tr = trOf(locale);
+  const [stats, setStats] = useState<VoiceIntroStats | null>(null);
+  const [reports, setReports] = useState<AdminVoiceIntroReport[] | null>(null);
+  const [filter, setFilter] = useState<VoiceIntroReportStatus | ''>('');
+  const [loadingReports, setLoadingReports] = useState(true);
+  const [removingUserId, setRemovingUserId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .adminVoiceIntroStats()
+      .then((s) => {
+        if (!cancelled) setStats(s);
+      })
+      .catch(() => undefined); // Section shows "unavailable", dashboard lives on.
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
+
+  const loadReports = useCallback(
+    async (status: VoiceIntroReportStatus | '') => {
+      setLoadingReports(true);
+      try {
+        setReports(await api.adminVoiceIntroReports(status || undefined));
+      } catch {
+        setReports(null);
+      } finally {
+        setLoadingReports(false);
+      }
+    },
+    [api],
+  );
+
+  useEffect(() => {
+    void loadReports(filter);
+  }, [filter, loadReports]);
+
+  /** Mark every report about this user's (now gone) intro as no longer current. */
+  const markGone = (userId: string) => {
+    setReports((prev) =>
+      prev
+        ? prev.map((r) =>
+            r.reported.id === userId && r.isCurrentIntro
+              ? {
+                  ...r,
+                  isCurrentIntro: false,
+                  voiceIntroId: null,
+                  durationSec: null,
+                  contentType: null,
+                  reported: { ...r.reported, hasVoiceIntro: false },
+                }
+              : r,
+          )
+        : prev,
+    );
+    setStats((prev) =>
+      prev
+        ? {
+            ...prev,
+            total: prev.total === null ? null : Math.max(0, prev.total - 1),
+            users: prev.users === null ? null : Math.max(0, prev.users - 1),
+          }
+        : prev,
+    );
+  };
+
+  const remove = async (report: AdminVoiceIntroReport) => {
+    const userId = report.reported.id;
+    if (removingUserId) return;
+    if (
+      !window.confirm(
+        tr('voice.admin.confirmRemove').replace('{name}', report.reported.displayName ?? userId),
+      )
+    ) {
+      return;
+    }
+    setRemovingUserId(userId);
+    try {
+      await api.adminDeleteVoiceIntro(userId);
+      markGone(userId);
+      notify(tr('voice.admin.removed'));
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        // Already replaced/removed between load and tap.
+        markGone(userId);
+        notify(tr('voice.admin.alreadyGone'));
+      } else {
+        notify(tr('app.common.actionFailed'));
+      }
+    } finally {
+      setRemovingUserId(null);
+    }
+  };
+
+  const tiles: { icon: string; value: string; label: string }[] = [];
+  if (stats) {
+    if (stats.total !== null)
+      tiles.push({ icon: '🎙️', value: String(stats.total), label: tr('voice.admin.total') });
+    if (stats.users !== null)
+      tiles.push({ icon: '👥', value: String(stats.users), label: tr('voice.admin.users') });
+    if (stats.uploadsLast24h !== null)
+      tiles.push({
+        icon: '🌱',
+        value: String(stats.uploadsLast24h),
+        label: tr('voice.admin.uploadsLast24h'),
+      });
+    if (stats.averageDurationSec !== null)
+      tiles.push({
+        icon: '⏱️',
+        value: tr('voice.admin.seconds').replace(
+          '{count}',
+          String(Math.round(stats.averageDurationSec * 10) / 10),
+        ),
+        label: tr('voice.admin.avgDuration'),
+      });
+    if (stats.totalSizeBytes !== null)
+      tiles.push({
+        icon: '🗄️',
+        value: formatVoiceBytes(stats.totalSizeBytes),
+        label: tr('voice.admin.totalSize'),
+      });
+    if (stats.reports !== null)
+      tiles.push({ icon: '🚩', value: String(stats.reports), label: tr('voice.admin.reports') });
+    if (stats.openReports !== null)
+      tiles.push({
+        icon: '🔓',
+        value: String(stats.openReports),
+        label: tr('voice.admin.openReports'),
+      });
+  }
+
+  return (
+    <article className="card stack">
+      <h3>🎙️ {tr('voice.admin.title')}</h3>
+      {tiles.length === 0 ? (
+        <p className="muted small">{tr('voice.admin.unavailable')}</p>
+      ) : (
+        <>
+          <StatGrid items={tiles} />
+          {stats && stats.byContentType.length > 0 && (
+            <p className="muted small">
+              {tr('voice.admin.byContentType')}:{' '}
+              {stats.byContentType.map((row) => `${row.contentType} × ${row.count}`).join(' • ')}
+            </p>
+          )}
+        </>
+      )}
+
+      <h3>
+        🚩 {tr('voice.admin.reportsTitle')}
+        {reports && reports.length > 0 ? ` (${reports.length})` : ''}
+      </h3>
+      <div className="chips" role="group" aria-label={tr('voice.admin.reportsTitle')}>
+        {VOICE_REPORT_FILTERS.map((status) => (
+          <button
+            key={status || 'all'}
+            type="button"
+            aria-pressed={filter === status}
+            className={`chip chip-btn${filter === status ? ' active' : ''}`}
+            onClick={() => setFilter(status)}
+          >
+            {status ? voiceReportStatusLabel(tr, status) : tr('voice.admin.filterAll')}
+          </button>
+        ))}
+      </div>
+      {loadingReports ? (
+        <p className="muted small" aria-busy="true">
+          {tr('app.loading')}
+        </p>
+      ) : reports === null ? (
+        <p className="muted small">{tr('voice.admin.reportsUnavailable')}</p>
+      ) : reports.length === 0 ? (
+        <p className="muted">{tr('voice.admin.reportsEmpty')}</p>
+      ) : (
+        reports.map((report) => (
+          <div key={report.id} className="feedback-row">
+            <div className="row center-row">
+              <strong className="grow left ellipsis">
+                {report.reported.displayName ?? report.reported.id}
+              </strong>
+              <span className={`status-pill${report.status === 'OPEN' ? ' fresh' : ''}`}>
+                {voiceReportStatusLabel(tr, report.status)}
+              </span>
+              <span className="status-pill">{reasonLabel(tr, report.reason)}</span>
+            </div>
+            <p className="muted small">
+              {tr('app.admin.reportedBy').replace('{name}', report.reporter.displayName ?? '—')}
+              {report.createdAt ? ` • ${formatDate(locale, report.createdAt)}` : ''}
+              {report.contentType ? ` • ${report.contentType}` : ''}
+            </p>
+            {report.details && <p>{report.details}</p>}
+            {report.isCurrentIntro ? (
+              <>
+                <AdminVoicePlayer
+                  api={api}
+                  locale={locale}
+                  userId={report.reported.id}
+                  durationSec={report.durationSec}
+                />
+                <button
+                  className="danger"
+                  disabled={removingUserId === report.reported.id}
+                  onClick={() => void remove(report)}
+                >
+                  🗑️{' '}
+                  {removingUserId === report.reported.id
+                    ? tr('voice.admin.removing')
+                    : tr('voice.admin.remove')}
+                </button>
+              </>
+            ) : (
+              <p className="muted small">{tr('voice.admin.alreadyGone')}</p>
+            )}
+          </div>
+        ))
+      )}
+    </article>
+  );
+}
+
 // ---- Admin beta dashboard (admin role only; API enforces too) ----
 
 const HEALTH_OK = ['ok', 'up', 'healthy', 'pass', 'passing', 'operational'];
@@ -1718,6 +1969,8 @@ export function AdminBetaView({
           </article>
 
           <AdminQuizSection api={api} locale={locale} notify={notify} />
+
+          <VoiceIntroAdminSection api={api} locale={locale} notify={notify} />
 
           <article className="card stack">
             <h3>{tr('app.admin.healthTitle')}</h3>

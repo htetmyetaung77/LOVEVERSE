@@ -10,6 +10,7 @@ import {
   type DailyPicks as DailyPicksData,
 } from '../lib/auth';
 import { usePhotoSrc } from './photo';
+import { VoicePlayer } from './voice';
 import { MINI_APP_URL, useSite } from './providers';
 import { CompatibilityBadge, CompatibilityModal, QuizCtaBanner } from './quiz';
 
@@ -82,6 +83,9 @@ function PickCard({
         </h3>
         {place && <p className="muted small">📍 {place}</p>}
         {c.bio && <p className="pick-bio">{c.bio}</p>}
+        {(c.hasVoiceIntro || c.voiceIntro) && (
+          <VoicePlayer userId={c.userId} voiceIntro={c.voiceIntro} reportable />
+        )}
         {c.interests.length > 0 && (
           <div className="pick-chips">
             {c.interests.slice(0, 6).map((interest) => (

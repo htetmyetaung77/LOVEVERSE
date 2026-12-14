@@ -10,6 +10,7 @@ import {
   type Profile,
 } from '../lib/auth';
 import { usePhotoSrc } from './photo';
+import { VoiceIntroSection } from './voice';
 import { MINI_APP_URL, useSite } from './providers';
 
 function LoggedOutView() {
@@ -158,119 +159,123 @@ export function ProfileView() {
           </button>
         </div>
       ) : (
-        <div className="glass-card wide-card profile-card">
-          <div className="profile-photo-wrap">
-            {photoSrc && !broken ? (
-              // Authenticated blob object URL or external photo: plain img.
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                className="profile-photo"
-                src={photoSrc}
-                alt={displayName ?? t('app.profile.photo')}
-                onError={() => setBroken(true)}
-              />
-            ) : (
-              <div className="profile-photo profile-photo-placeholder" aria-hidden="true">
-                {displayName ? [...displayName][0]?.toUpperCase() : '💘'}
-              </div>
-            )}
-          </div>
-          <div className="profile-summary">
-            {displayName && <h2>{displayName}</h2>}
-            {place && <p className="muted">📍 {place}</p>}
-            {profile?.bio && <p className="muted">{profile.bio}</p>}
-            {profile?.completion !== null && profile?.completion !== undefined && (
-              <p className="muted small">
-                {t('app.profile.completion')}: <strong>{profile.completion}%</strong>
-              </p>
-            )}
-            <h3>{t('app.profile.photo')}</h3>
-            <p className="muted small">
-              {pendingPhoto
-                ? t('app.profile.photoPreview')
-                : currentPhoto
-                  ? t('app.profile.photoHint')
-                  : `${t('app.profile.photoNone')} ${t('app.profile.photoHint')}`}
-            </p>
-            {photoError && (
-              <p className="form-error" role="alert">
-                {photoError}
-              </p>
-            )}
-            {notice && (
-              <p className="form-success" role="status">
-                {notice}
-              </p>
-            )}
-            <input
-              ref={photoInputRef}
-              type="file"
-              accept={PROFILE_PHOTO_ACCEPT}
-              hidden
-              aria-label={t('app.profile.photoUpload')}
-              onChange={pickPhoto}
-            />
-            <div className="cta-row profile-photo-actions">
-              {pendingPhoto ? (
-                <>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={photoBusy !== null}
-                    onClick={() => void uploadPhoto()}
-                  >
-                    📸{' '}
-                    {photoBusy === 'upload'
-                      ? t('app.profile.photoUploading')
-                      : t('app.profile.photoUpload')}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    disabled={photoBusy !== null}
-                    onClick={() => photoInputRef.current?.click()}
-                  >
-                    {t('app.profile.photoChange')}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    disabled={photoBusy !== null}
-                    onClick={clearPendingPhoto}
-                  >
-                    {t('app.common.cancel')}
-                  </button>
-                </>
+        <>
+          <div className="glass-card wide-card profile-card">
+            <div className="profile-photo-wrap">
+              {photoSrc && !broken ? (
+                // Authenticated blob object URL or external photo: plain img.
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  className="profile-photo"
+                  src={photoSrc}
+                  alt={displayName ?? t('app.profile.photo')}
+                  onError={() => setBroken(true)}
+                />
               ) : (
-                <>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={photoBusy !== null}
-                    onClick={() => photoInputRef.current?.click()}
-                  >
-                    📸 {currentPhoto ? t('app.profile.photoChange') : t('app.profile.photoUpload')}
-                  </button>
-                  {currentPhoto && (
+                <div className="profile-photo profile-photo-placeholder" aria-hidden="true">
+                  {displayName ? [...displayName][0]?.toUpperCase() : '💘'}
+                </div>
+              )}
+            </div>
+            <div className="profile-summary">
+              {displayName && <h2>{displayName}</h2>}
+              {place && <p className="muted">📍 {place}</p>}
+              {profile?.bio && <p className="muted">{profile.bio}</p>}
+              {profile?.completion !== null && profile?.completion !== undefined && (
+                <p className="muted small">
+                  {t('app.profile.completion')}: <strong>{profile.completion}%</strong>
+                </p>
+              )}
+              <h3>{t('app.profile.photo')}</h3>
+              <p className="muted small">
+                {pendingPhoto
+                  ? t('app.profile.photoPreview')
+                  : currentPhoto
+                    ? t('app.profile.photoHint')
+                    : `${t('app.profile.photoNone')} ${t('app.profile.photoHint')}`}
+              </p>
+              {photoError && (
+                <p className="form-error" role="alert">
+                  {photoError}
+                </p>
+              )}
+              {notice && (
+                <p className="form-success" role="status">
+                  {notice}
+                </p>
+              )}
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept={PROFILE_PHOTO_ACCEPT}
+                hidden
+                aria-label={t('app.profile.photoUpload')}
+                onChange={pickPhoto}
+              />
+              <div className="cta-row profile-photo-actions">
+                {pendingPhoto ? (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={photoBusy !== null}
+                      onClick={() => void uploadPhoto()}
+                    >
+                      📸{' '}
+                      {photoBusy === 'upload'
+                        ? t('app.profile.photoUploading')
+                        : t('app.profile.photoUpload')}
+                    </button>
                     <button
                       type="button"
                       className="btn btn-ghost"
                       disabled={photoBusy !== null}
-                      onClick={() => void removePhoto()}
+                      onClick={() => photoInputRef.current?.click()}
                     >
-                      {photoBusy === 'remove'
-                        ? t('app.profile.photoRemoving')
-                        : t('app.profile.photoRemove')}
+                      {t('app.profile.photoChange')}
                     </button>
-                  )}
-                </>
-              )}
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      disabled={photoBusy !== null}
+                      onClick={clearPendingPhoto}
+                    >
+                      {t('app.common.cancel')}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={photoBusy !== null}
+                      onClick={() => photoInputRef.current?.click()}
+                    >
+                      📸{' '}
+                      {currentPhoto ? t('app.profile.photoChange') : t('app.profile.photoUpload')}
+                    </button>
+                    {currentPhoto && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={photoBusy !== null}
+                        onClick={() => void removePhoto()}
+                      >
+                        {photoBusy === 'remove'
+                          ? t('app.profile.photoRemoving')
+                          : t('app.profile.photoRemove')}
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+              <p className="muted small">
+                {t('web.profile.editInApp')} <a href={MINI_APP_URL}>{t('web.common.openApp')}</a>
+              </p>
             </div>
-            <p className="muted small">
-              {t('web.profile.editInApp')} <a href={MINI_APP_URL}>{t('web.common.openApp')}</a>
-            </p>
           </div>
-        </div>
+          <VoiceIntroSection userId={user.id} />
+        </>
       )}
     </section>
   );

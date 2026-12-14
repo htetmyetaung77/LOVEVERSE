@@ -17,6 +17,7 @@ import { OpsModule } from './ops/ops.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { QuizModule } from './quiz/quiz.module';
 import { StoriesModule } from './stories/stories.module';
+import { VoiceIntroModule } from './voice-intro/voice-intro.module';
 
 @Module({
   imports: [
@@ -37,6 +38,7 @@ import { StoriesModule } from './stories/stories.module';
     OpsModule,
     StoriesModule,
     QuizModule,
+    VoiceIntroModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

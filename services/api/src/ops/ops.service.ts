@@ -66,6 +66,8 @@ export class OpsService {
       reports: reports.map((r) => ({
         id: r.id,
         storyId: r.storyId,
+        voiceIntroId: r.voiceIntroId,
+        voiceIntroKey: r.voiceIntroKey,
         reason: r.reason,
         details: r.details,
         status: r.status,

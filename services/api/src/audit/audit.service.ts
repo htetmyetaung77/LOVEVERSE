@@ -12,6 +12,7 @@ export const AUDIT_ACTIONS = {
   ANNOUNCEMENT_DELETE: 'announcement.delete',
   FEEDBACK_MARK_READ: 'feedback.mark_read',
   STORY_DELETE: 'story.delete',
+  VOICE_INTRO_DELETE: 'voice_intro.delete',
   QUIZ_QUESTION_CREATE: 'quiz_question.create',
   QUIZ_QUESTION_UPDATE: 'quiz_question.update',
   QUIZ_QUESTION_DELETE: 'quiz_question.delete',

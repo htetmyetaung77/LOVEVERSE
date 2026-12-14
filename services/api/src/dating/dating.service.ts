@@ -10,6 +10,7 @@ import { ageFromDob } from '@loveverse/shared';
 import { AUDIT_ACTIONS, AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { compatibilityScoresFor } from '../quiz/compatibility';
+import { voiceIntroShape } from '../voice-intro/voice-intro-audio';
 import { CreateReportDto, CreateSwipeDto, UpdateProfileDto } from './dto';
 import {
   MAX_PROFILE_PHOTOS,
@@ -27,7 +28,12 @@ type ProfileWithPrefs = {
 };
 
 /** Public card shape shared by discover / matches / conversations. Never leaks email/DOB. */
-export function publicProfile(user: User & { profile: Profile | null }) {
+export function publicProfile(
+  user: User & {
+    profile: Profile | null;
+    voiceIntro?: { durationSec: number } | null;
+  },
+) {
   const p = user.profile;
   return {
     id: user.id,
@@ -47,6 +53,11 @@ export function publicProfile(user: User & { profile: Profile | null }) {
         : (p?.photos?.find((photo) => isWebPhoto(photo)) ?? null),
     photos: (p?.photos ?? []).filter((photo) => isWebPhoto(photo)),
     isVerified: p?.isVerified ?? false,
+    // Voice intro: presence + duration + auth-only playback path.
+    // Callers must include voiceIntro { durationSec } or this reads
+    // as "no intro" (bot summary does not use these fields).
+    hasVoiceIntro: Boolean(user.voiceIntro),
+    voiceIntro: voiceIntroShape(user.id, user.voiceIntro),
   };
 }
 
@@ -75,7 +86,11 @@ export class DatingService {
   async getMyProfile(userId: string) {
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
-      include: { profile: true, preferences: true },
+      include: {
+        profile: true,
+        preferences: true,
+        voiceIntro: { select: { durationSec: true } },
+      },
     });
     return this.profileResponse(user);
   }
@@ -271,6 +286,7 @@ export class DatingService {
   private profileResponse(
     user: User & {
       profile: Profile | null;
+      voiceIntro?: { durationSec: number } | null;
       preferences: { lookingFor: Gender | null; minAge: number; maxAge: number } | null;
     },
   ) {
@@ -324,7 +340,7 @@ export class DatingService {
         blocksReceived: { none: { blockerId: userId } },
         blocksMade: { none: { blockedId: userId } },
       },
-      include: { profile: true },
+      include: { profile: true, voiceIntro: { select: { durationSec: true } } },
       orderBy: [{ lastActiveAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
       take: limit,
     });
@@ -402,8 +418,8 @@ export class DatingService {
     const matches = await this.prisma.match.findMany({
       where: { OR: [{ userAId: userId }, { userBId: userId }] },
       include: {
-        userA: { include: { profile: true } },
-        userB: { include: { profile: true } },
+        userA: { include: { profile: true, voiceIntro: { select: { durationSec: true } } } },
+        userB: { include: { profile: true, voiceIntro: { select: { durationSec: true } } } },
         conversation: { select: { id: true } },
       },
       orderBy: { createdAt: 'desc' },
@@ -437,8 +453,8 @@ export class DatingService {
       include: {
         match: {
           include: {
-            userA: { include: { profile: true } },
-            userB: { include: { profile: true } },
+            userA: { include: { profile: true, voiceIntro: { select: { durationSec: true } } } },
+            userB: { include: { profile: true, voiceIntro: { select: { durationSec: true } } } },
           },
         },
         messages: { orderBy: { createdAt: 'desc' }, take: 1 },
@@ -674,8 +690,12 @@ export class DatingService {
     const reports = await this.prisma.report.findMany({
       where: status ? { status: status as ReportStatus } : undefined,
       include: {
-        reporter: { include: { profile: true } },
-        reported: { include: { profile: true } },
+        reporter: {
+          include: { profile: true, voiceIntro: { select: { durationSec: true } } },
+        },
+        reported: {
+          include: { profile: true, voiceIntro: { select: { durationSec: true } } },
+        },
       },
       orderBy: { createdAt: 'desc' },
       take: 200,
@@ -684,6 +704,8 @@ export class DatingService {
       reports: reports.map((r) => ({
         id: r.id,
         storyId: r.storyId,
+        voiceIntroId: r.voiceIntroId,
+        voiceIntroKey: r.voiceIntroKey,
         reason: r.reason,
         details: r.details,
         status: r.status,

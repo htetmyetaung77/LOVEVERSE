@@ -108,6 +108,7 @@ model User {
   storyViews            StoryView[]
   storyReactions        StoryReaction[]
   quizSubmission        UserQuizSubmission?
+  voiceIntro            VoiceIntro?
 
   @@index([deletedAt])
   @@index([lastActiveAt])
@@ -317,25 +318,34 @@ model Block {
 }
 
 model Report {
-  id         String       @id @default(uuid()) @db.Uuid
-  reporterId String       @db.Uuid
-  reportedId String       @db.Uuid
+  id            String       @id @default(uuid()) @db.Uuid
+  reporterId    String       @db.Uuid
+  reportedId    String       @db.Uuid
   /// Set when the report targets a specific story (moderation queue).
   /// SetNull on story hard-delete (expiry cleanup) so the report row
   /// survives for moderation history.
-  storyId    String?      @db.Uuid
-  reason     String       @db.VarChar(100)
-  details    String?      @db.VarChar(2000)
-  status     ReportStatus @default(OPEN)
-  createdAt  DateTime     @default(now())
-  reporter   User         @relation("ReportsMade", fields: [reporterId], references: [id], onDelete: Cascade)
-  reported   User         @relation("ReportsReceived", fields: [reportedId], references: [id], onDelete: Cascade)
-  story      Story?       @relation(fields: [storyId], references: [id], onDelete: SetNull)
+  storyId       String?      @db.Uuid
+  /// Set when the report targets a voice intro. SetNull when the
+  /// intro is replaced/deleted/admin-removed so the report survives;
+  /// voiceIntroKey snapshots which recording was reported (the key is
+  /// not a playback credential — playback is by userId, auth-only).
+  voiceIntroId  String?      @db.Uuid
+  voiceIntroKey String?
+  reason        String       @db.VarChar(100)
+  details       String?      @db.VarChar(2000)
+  status        ReportStatus @default(OPEN)
+  createdAt     DateTime     @default(now())
+  reporter      User         @relation("ReportsMade", fields: [reporterId], references: [id], onDelete: Cascade)
+  reported      User         @relation("ReportsReceived", fields: [reportedId], references: [id], onDelete: Cascade)
+  story         Story?       @relation(fields: [storyId], references: [id], onDelete: SetNull)
+  voiceIntro    VoiceIntro?  @relation(fields: [voiceIntroId], references: [id], onDelete: SetNull)
 
   @@index([status, createdAt])
   @@index([reportedId])
   @@index([reporterId])
   @@index([storyId])
+  @@index([voiceIntroId])
+  @@index([voiceIntroKey])
   @@map("reports")
 }
 
@@ -367,6 +377,8 @@ model BetaSettings {
   registrationOpen     Boolean  @default(true)
   /// Daily Picks per user per Asia/Yangon day (admin-tunable, 1-20).
   dailyPicksLimit      Int      @default(5)
+  /// Max decoded voice-intro upload size in bytes (default 2 MiB).
+  voiceIntroMaxBytes   Int      @default(2097152)
   /// Temporary maintenance notice: when true, non-admin users are
   /// blocked in the bot + API (admins bypass). Default OFF.
   maintenanceMode      Boolean  @default(false)
@@ -591,4 +603,30 @@ model UserQuizSubmission {
 
   @@index([completedAt])
   @@map("user_quiz_submissions")
+}
+
+/// One voice intro per user (15-30s recommended, 1-30s accepted),
+/// stored in Postgres like ProfilePhoto (no object storage yet).
+/// Bytes are served auth-only at
+/// GET /profile/voice-intro/:userId/audio (blocked/banned/deleted
+/// owners 404); storageKey is a random internal identifier used for
+/// ETag/report snapshots, never a playback credential. Replacing an
+/// intro deletes the old row (new id + key) so reports about the old
+/// recording survive with voiceIntroId nulled. Rows cascade on hard
+/// user deletion and are explicitly deleted on account anonymization.
+model VoiceIntro {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @unique @db.Uuid
+  storageKey  String   @unique
+  contentType String
+  sizeBytes   Int
+  durationSec Float
+  data        Bytes
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reports     Report[]
+
+  @@index([createdAt])
+  @@map("voice_intros")
 }

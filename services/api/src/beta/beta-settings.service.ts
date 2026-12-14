@@ -14,6 +14,8 @@ export interface BetaSettingsView {
   registrationOpen: boolean;
   /** Daily Picks per user per Asia/Yangon day (1-20). */
   dailyPicksLimit: number;
+  /** Max decoded voice-intro upload size in bytes (default 2 MiB). */
+  voiceIntroMaxBytes: number;
   /** Temporary maintenance notice (default OFF; admins bypass). */
   maintenanceMode: boolean;
   maintenanceMessageMy: string;
@@ -95,6 +97,7 @@ export class BetaSettingsService {
       inviteOnly: settings.inviteOnly,
       registrationOpen: settings.registrationOpen,
       dailyPicksLimit: settings.dailyPicksLimit,
+      voiceIntroMaxBytes: settings.voiceIntroMaxBytes,
       maintenanceMode: settings.maintenanceMode,
       maintenanceMessageMy: settings.maintenanceMessageMy,
       maintenanceMessageEn: settings.maintenanceMessageEn,
@@ -112,6 +115,7 @@ export class BetaSettingsService {
       inviteOnly?: boolean;
       registrationOpen?: boolean;
       dailyPicksLimit?: number;
+      voiceIntroMaxBytes?: number;
       maintenanceMode?: boolean;
       maintenanceMessageMy?: string;
       maintenanceMessageEn?: string;
@@ -127,6 +131,9 @@ export class BetaSettingsService {
           ? { registrationOpen: patch.registrationOpen }
           : {}),
         ...(patch.dailyPicksLimit !== undefined ? { dailyPicksLimit: patch.dailyPicksLimit } : {}),
+        ...(patch.voiceIntroMaxBytes !== undefined
+          ? { voiceIntroMaxBytes: patch.voiceIntroMaxBytes }
+          : {}),
         ...(patch.maintenanceMode !== undefined ? { maintenanceMode: patch.maintenanceMode } : {}),
         ...(patch.maintenanceMessageMy !== undefined
           ? { maintenanceMessageMy: patch.maintenanceMessageMy.trim() }
@@ -148,6 +155,9 @@ export class BetaSettingsService {
           ? { registrationOpen: patch.registrationOpen }
           : {}),
         ...(patch.dailyPicksLimit !== undefined ? { dailyPicksLimit: patch.dailyPicksLimit } : {}),
+        ...(patch.voiceIntroMaxBytes !== undefined
+          ? { voiceIntroMaxBytes: patch.voiceIntroMaxBytes }
+          : {}),
         ...(patch.maintenanceMode !== undefined ? { maintenanceMode: patch.maintenanceMode } : {}),
         // Message bodies stay out of the audit trail (flags only).
         ...(patch.maintenanceMessageMy !== undefined ? { maintenanceMessageMyUpdated: true } : {}),

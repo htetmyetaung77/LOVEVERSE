@@ -19,6 +19,11 @@
  * - DELETE /profile/photo (Bearer) -> updated profile
  * - GET  /profile/photos/<key> (Bearer) -> photo bytes (img tags cannot
  *   send Authorization, so resolvePhotoSrc fetches a blob object URL)
+ * - POST /profile/voice-intro (Bearer) {audioBase64, durationSec}
+ * - GET  /profile/voice-intro/me (Bearer) -> {hasVoiceIntro, durationSec?, playbackPath?}
+ * - DELETE /profile/voice-intro (Bearer)
+ * - GET  /profile/voice-intro/:userId/audio (Bearer) -> audio bytes (blob)
+ * - POST /profile/voice-intro/:userId/report (Bearer) {reason}
  */
 
 export interface AuthUser {
@@ -47,6 +52,7 @@ export type AuthErrorCode =
   | 'tooMany'
   | 'feedbackLimit'
   | 'photoInvalid'
+  | 'voiceInvalid'
   | 'network'
   | 'generic';
 
@@ -89,6 +95,8 @@ export interface DailyPickCandidate {
   photos: string[];
   /** Quiz compatibility 0-100; null/absent until both users complete the quiz. */
   compatibilityScore: number | null;
+  hasVoiceIntro: boolean;
+  voiceIntro: VoiceIntro | null;
 }
 
 export interface DailyPick {
@@ -150,7 +158,13 @@ function normalizeDailyPick(v: unknown): DailyPick | null {
     photoUrl,
     photos: photos.length ? photos : photoUrl ? [photoUrl] : [],
     compatibilityScore: normalizeCompatibilityScore(c.compatibilityScore ?? r.compatibilityScore),
+    ...voiceIntroFields(c),
   };
+  if (!candidate.hasVoiceIntro) {
+    const pickVoice = voiceIntroFields(r);
+    candidate.hasVoiceIntro = pickVoice.hasVoiceIntro;
+    candidate.voiceIntro = pickVoice.voiceIntro;
+  }
   const id = asString(r.id) ?? asString(r.pickId) ?? '';
   if (!id && !candidate.userId) return null;
   return {
@@ -462,6 +476,8 @@ export interface Profile {
   photoUrl: string | null;
   photos: string[];
   completion: number | null;
+  hasVoiceIntro: boolean;
+  voiceIntro: VoiceIntro | null;
 }
 
 /** Accept the profile itself or a wrapped {profile|data: {...}} payload. */
@@ -499,6 +515,160 @@ export function normalizeProfile(payload: unknown): Profile {
             ),
           )
         : null,
+    ...voiceIntroFields(r),
+  };
+}
+
+// ---- Voice Intro (POST/GET/DELETE /profile/voice-intro) ----
+
+/** Voice intro as embedded in profile / discover / daily-picks payloads. */
+export interface VoiceIntro {
+  durationSec: number | null;
+  /** Authenticated playback path, e.g. /profile/voice-intro/<userId>/audio. */
+  playbackPath: string | null;
+}
+
+/** GET /profile/voice-intro/me -> {hasVoiceIntro, durationSec?, playbackPath?}. */
+export interface MyVoiceIntro {
+  hasVoiceIntro: boolean;
+  durationSec: number | null;
+  playbackPath: string | null;
+}
+
+export const VOICE_MAX_DURATION_SEC = 30;
+/** Hard upload ceiling (the API's base64 length cap); server may set less. */
+export const VOICE_MAX_BYTES = 6 * 1024 * 1024;
+/** File-picker accept list: the only formats the API accepts. */
+export const VOICE_FILE_ACCEPT = '.m4a,.mp3,.aac,.ogg';
+export const VOICE_FILE_EXTENSIONS: readonly string[] = ['m4a', 'mp3', 'aac', 'ogg'];
+export const VOICE_FILE_TYPES: readonly string[] = [
+  'audio/mp4',
+  'audio/x-m4a',
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/aac',
+  'audio/x-aac',
+  'audio/ogg',
+];
+/**
+ * MediaRecorder formats in preference order. The API accepts M4A/MP3/AAC/OGG
+ * only, so WebM (Chrome's default) is deliberately absent: when none of these
+ * is supported the UI must say so and offer the file-upload fallback.
+ */
+export const VOICE_RECORDING_MIME_TYPES: readonly string[] = [
+  'audio/mp4',
+  'audio/ogg;codecs=opus',
+  'audio/ogg',
+];
+
+/** First supported recording mime type, or null when recording is unsupported. */
+export function pickRecordingMimeType(
+  isTypeSupported: (mimeType: string) => boolean,
+): string | null {
+  for (const mimeType of VOICE_RECORDING_MIME_TYPES) {
+    try {
+      if (isTypeSupported(mimeType)) return mimeType;
+    } catch {
+      // A throwing isTypeSupported counts as unsupported for that type.
+    }
+  }
+  return null;
+}
+
+/** True for M4A/MP3/AAC/OGG by extension or mime type (WebM is rejected). */
+export function isSupportedVoiceFile(file: { name?: string; type?: string }): boolean {
+  const type = (file.type ?? '').split(';')[0].trim().toLowerCase();
+  if (type === 'audio/webm' || type === 'video/webm') return false;
+  if (VOICE_FILE_TYPES.includes(type)) return true;
+  const ext = (file.name ?? '').split('.').pop()?.trim().toLowerCase();
+  return Boolean(ext && VOICE_FILE_EXTENSIONS.includes(ext));
+}
+
+export type VoiceDurationError = 'invalid' | 'tooLong';
+
+/**
+ * Validate a voice-intro duration. A half-second tolerance covers container
+ * metadata rounding on a file that is really 30s; uploads send whole seconds.
+ */
+export function validateVoiceDuration(durationSec: number): VoiceDurationError | null {
+  if (!Number.isFinite(durationSec) || durationSec <= 0) return 'invalid';
+  if (durationSec > VOICE_MAX_DURATION_SEC + 0.5) return 'tooLong';
+  return null;
+}
+
+/** Whole seconds sent to the API (clamped to the 1-30s contract). */
+export function voiceDurationForUpload(durationSec: number): number {
+  return Math.max(1, Math.min(VOICE_MAX_DURATION_SEC, Math.round(durationSec)));
+}
+
+/** Seconds -> "m:ss" for player / recorder labels. */
+export function formatVoiceTime(totalSeconds: number | null | undefined): string {
+  const s =
+    typeof totalSeconds === 'number' && Number.isFinite(totalSeconds) && totalSeconds > 0
+      ? Math.floor(totalSeconds)
+      : 0;
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/** Playback path from the payload, else the contract path for the user. */
+export function voicePlaybackPath(
+  userId: string | null | undefined,
+  playbackPath?: string | null,
+): string | null {
+  const path = playbackPath?.trim();
+  if (path) return path;
+  const id = userId?.trim();
+  return id ? `/profile/voice-intro/${encodeURIComponent(id)}/audio` : null;
+}
+
+const asDurationSec = (v: unknown): number | null => {
+  const n = typeof v === 'string' ? Number(v) : v;
+  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : null;
+};
+
+/** A voiceIntro object ({durationSec, playbackPath}) or null. */
+export function normalizeVoiceIntro(payload: unknown): VoiceIntro | null {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  const r = payload as Raw;
+  return {
+    durationSec: asDurationSec(r.durationSec ?? r.duration),
+    playbackPath: asString(r.playbackPath ?? r.playbackUrl ?? r.audioPath),
+  };
+}
+
+/**
+ * hasVoiceIntro + voiceIntro from a profile/discover/candidate record.
+ * A present voiceIntro object wins over a missing/false flag; a true flag
+ * without the object synthesizes one from any flat duration/path fields.
+ */
+export function voiceIntroFields(r: Raw): {
+  hasVoiceIntro: boolean;
+  voiceIntro: VoiceIntro | null;
+} {
+  const inner = normalizeVoiceIntro(r.voiceIntro);
+  const hasVoiceIntro = r.hasVoiceIntro === true || inner !== null;
+  if (!hasVoiceIntro) return { hasVoiceIntro: false, voiceIntro: null };
+  return {
+    hasVoiceIntro: true,
+    voiceIntro: inner ?? {
+      durationSec: asDurationSec(r.voiceIntroDurationSec ?? r.durationSec),
+      playbackPath: asString(r.voiceIntroPlaybackPath ?? r.playbackPath),
+    },
+  };
+}
+
+/** GET /profile/voice-intro/me (also the POST/DELETE response, defensively). */
+export function normalizeMyVoiceIntro(payload: unknown): MyVoiceIntro {
+  const root = asRecord(payload);
+  const r =
+    root.data && typeof root.data === 'object' && !Array.isArray(root.data)
+      ? asRecord(root.data)
+      : root;
+  const { hasVoiceIntro, voiceIntro } = voiceIntroFields(r);
+  return {
+    hasVoiceIntro,
+    durationSec: asDurationSec(r.durationSec) ?? voiceIntro?.durationSec ?? null,
+    playbackPath: asString(r.playbackPath) ?? voiceIntro?.playbackPath ?? null,
   };
 }
 
@@ -1208,6 +1378,64 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
     return profile;
   }
 
+  // ---- Voice Intro ----
+
+  /** GET /profile/voice-intro/me -> {hasVoiceIntro, durationSec?, playbackPath?}. */
+  async function getMyVoiceIntro(): Promise<MyVoiceIntro> {
+    return normalizeMyVoiceIntro(await authedRequest<unknown>('/profile/voice-intro/me'));
+  }
+
+  /**
+   * Upload/replace the voice intro (POST /profile/voice-intro
+   * {audioBase64, durationSec}). The blob must already be M4A/MP3/AAC/OGG;
+   * duration is sent as whole seconds within the 1-30s contract.
+   */
+  async function uploadVoiceIntro(audio: Blob, durationSec: number): Promise<MyVoiceIntro> {
+    if (!audio.size || audio.size > VOICE_MAX_BYTES || validateVoiceDuration(durationSec)) {
+      throw new AuthError(400, 'voiceInvalid');
+    }
+    const audioBase64 = await fileToBase64(audio);
+    const sentDuration = voiceDurationForUpload(durationSec);
+    const result = normalizeMyVoiceIntro(
+      await authedRequest<unknown>('/profile/voice-intro', {
+        method: 'POST',
+        body: JSON.stringify({ audioBase64, durationSec: sentDuration }),
+      }),
+    );
+    // A bare/empty 200 still means the upload landed.
+    return {
+      hasVoiceIntro: true,
+      durationSec: result.durationSec ?? sentDuration,
+      playbackPath: result.playbackPath,
+    };
+  }
+
+  /** DELETE /profile/voice-intro. */
+  async function deleteVoiceIntro(): Promise<MyVoiceIntro> {
+    await authedRequest<unknown>('/profile/voice-intro', { method: 'DELETE' });
+    return { hasVoiceIntro: false, durationSec: null, playbackPath: null };
+  }
+
+  /** POST /profile/voice-intro/:userId/report {reason}. */
+  async function reportVoiceIntro(userId: string, reason: string): Promise<void> {
+    await authedRequest<unknown>(`/profile/voice-intro/${encodeURIComponent(userId)}/report`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+  }
+
+  /**
+   * Fetch voice-intro audio with auth and return an object URL for <audio>
+   * (an <audio> tag cannot send the Authorization header, same as photos).
+   * Deliberately uncached: a replaced intro reuses the same playback path,
+   * so caching would serve the previous recording. Caller revokes the URL.
+   */
+  function fetchVoiceIntroObjectUrl(path: string): Promise<string> {
+    const value = path.trim();
+    if (isDirectPhotoSrc(value)) return Promise.resolve(value);
+    return fetchAuthedObjectUrl(value);
+  }
+
   /**
    * Resolve a photo value to an <img>-loadable src. External URLs pass
    * through; `/profile/photos/<key>` is fetched with the auth header and
@@ -1223,7 +1451,7 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
     }
     let cached = photoCache.get(value);
     if (!cached) {
-      cached = fetchPhotoObjectUrl(value).catch(() => null);
+      cached = fetchAuthedObjectUrl(value).catch(() => null);
       photoCache.set(value, cached);
       // Do not cache failures forever: a later render may retry (e.g. the
       // session was restored after the first attempt).
@@ -1234,7 +1462,7 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
     return cached;
   }
 
-  async function fetchPhotoObjectUrl(path: string, retry = true): Promise<string> {
+  async function fetchAuthedObjectUrl(path: string, retry = true): Promise<string> {
     if (!accessToken) throw new AuthError(401, 'invalidCredentials');
     const normalized = path.startsWith('/') ? path : `/${path}`;
     let res: Response;
@@ -1247,7 +1475,7 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
     }
     if (res.status === 401 && retry && storage()?.getItem(REFRESH_KEY)) {
       await refresh();
-      return fetchPhotoObjectUrl(path, false);
+      return fetchAuthedObjectUrl(path, false);
     }
     if (!res.ok) throw new AuthError(res.status, 'generic');
     return URL.createObjectURL(await res.blob());
@@ -1296,6 +1524,11 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
     getProfile,
     uploadProfilePhoto,
     deleteProfilePhoto,
+    getMyVoiceIntro,
+    uploadVoiceIntro,
+    deleteVoiceIntro,
+    reportVoiceIntro,
+    fetchVoiceIntroObjectUrl,
     resolvePhotoSrc,
     clearPhotoCache,
     clearSession,

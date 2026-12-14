@@ -131,6 +131,24 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
       { command: 'settings', description: 'Language settings' },
       { command: 'help', description: 'Help' },
     ]);
+    await bot.api.setMyName('LOVEVERSE 💘').catch(() => undefined);
+    await bot.api
+      .setMyDescription(
+        '💘 LOVEVERSE — မြန်မာလို သုံးလို့ရတဲ့ Dating App\n\n' +
+          'ဒီ Bot က ဘာတွေ လုပ်ပေးနိုင်လဲ?\n' +
+          '🔍 Profile တွေကို ကြည့်ပြီး ❤️ Like / 👎 Pass လုပ်နိုင်တယ်\n' +
+          '💞 နှစ်ယောက်လုံး Like လုပ်ရင် Match ဖြစ်ပြီး Chat ပြောနိုင်တယ်\n' +
+          '⭐ Super Like နဲ့ အထူးသတိထားမိအောင် လုပ်နိုင်တယ်\n' +
+          '🎁 Invite link နဲ့ သူငယ်ချင်းတွေကို ဖိတ်နိုင်တယ်\n' +
+          '🛡️ Report / Block နဲ့ လုံခြုံအောင် ကာကွယ်နိုင်တယ်\n\n' +
+          'Chat ထဲမှာပဲ တိုက်ရိုက်သုံးလို့ရသလို Mini App နဲ့လည်း သုံးလို့ရပါတယ်။\n' +
+          'အသက် ၁၈ နှစ်အထက်သူများသာ သုံးခွင့်ရှိပါတယ်။\n\n' +
+          '👉 စတင်ရန် /start ကို နှိပ်ပါ',
+      )
+      .catch(() => undefined);
+    await bot.api
+      .setMyShortDescription('💘 မြန်မာလို Dating App — Like လုပ်၊ Match ဖြစ်၊ Chat ပြော။ 18+ only')
+      .catch(() => undefined);
     this.logger.log('bot webhook + menu button + commands configured');
   }
 

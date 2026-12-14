@@ -23,6 +23,10 @@ function errorKey(error: unknown): string {
         return 'web.auth.error.emailTaken';
       case 'underage':
         return 'web.auth.error.underage';
+      case 'betaFull':
+        return 'web.auth.error.betaFull';
+      case 'inviteOnly':
+        return 'web.auth.error.inviteOnly';
       case 'tooMany':
         return 'web.auth.error.tooMany';
       case 'feedbackLimit':

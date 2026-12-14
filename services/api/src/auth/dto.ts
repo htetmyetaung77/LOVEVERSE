@@ -28,6 +28,13 @@ export class GoogleAuthDto {
   @IsString() @Length(10, 4096) idToken!: string;
   @IsOptional() @IsISO8601() dateOfBirth?: string;
   @IsOptional() @IsString() @MaxLength(80) displayName?: string;
+  @IsOptional() @IsString() @MaxLength(64) referralCode?: string;
+}
+export class DeleteAccountDto {
+  /** Required for accounts with a password. */
+  @IsOptional() @IsString() @Length(1, 128) password?: string;
+  /** Required (exactly "DELETE") for passwordless accounts. */
+  @IsOptional() @IsString() @MaxLength(16) confirmation?: string;
 }
 export class TelegramAuthDto {
   @IsString() @Length(10, 8192) initData!: string;

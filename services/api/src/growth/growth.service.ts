@@ -1,6 +1,7 @@
 import { HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { Feedback, FeedbackCategory, Prisma } from '@prisma/client';
 import { randomBytes } from 'crypto';
+import { BetaSettingsService } from '../beta/beta-settings.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateFeedbackDto, FeedbackCategoryInput } from './dto';
 import { findReferralCode } from './referral-code';
@@ -47,7 +48,10 @@ function publicFeedback(
 
 @Injectable()
 export class GrowthService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly beta: BetaSettingsService,
+  ) {}
 
   /** The user's primary (earliest) referral code, created on first use. */
   private async ensureReferralCode(userId: string) {
@@ -231,23 +235,52 @@ export class GrowthService {
     return { feedback: publicFeedback(feedback) };
   }
 
+  /**
+   * Admin beta dashboard aggregates. Windows: registrationsToday =
+   * since UTC midnight; registrationsThisWeek / dau / wau are rolling
+   * 7d / 24h / 7d. All user counts exclude soft-deleted accounts.
+   * Existing fields keep their names/meanings (additive extension).
+   */
   async adminBetaStats() {
-    const now = Date.now();
-    const dayAgo = new Date(now - 24 * 3600 * 1000);
-    const weekAgo = new Date(now - 7 * 24 * 3600 * 1000);
+    const now = new Date();
+    const dayAgo = new Date(now.getTime() - 24 * 3600 * 1000);
+    const weekAgo = new Date(now.getTime() - 7 * 24 * 3600 * 1000);
+    const todayStart = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+    );
     const active = { deletedAt: null };
     const [
       totalUsers,
+      registrationsToday,
+      registrationsThisWeek,
       dau,
       wau,
       completeProfiles,
+      onboardingCompleted,
       codeTotals,
       successfulReferrals,
+      swipesTotal,
+      swipesToday,
+      likes,
+      superlikes,
+      passes,
+      matches,
+      matchesToday,
+      conversations,
+      messages,
+      messagesToday,
+      blocks,
+      reportsTotal,
       reportsOpen,
+      reportsByStatus,
       feedbackNew,
       feedbackTotal,
+      feedbackRating,
+      beta,
     ] = await Promise.all([
       this.prisma.user.count({ where: active }),
+      this.prisma.user.count({ where: { ...active, createdAt: { gte: todayStart } } }),
+      this.prisma.user.count({ where: { ...active, createdAt: { gte: weekAgo } } }),
       this.prisma.user.count({ where: { ...active, lastActiveAt: { gte: dayAgo } } }),
       this.prisma.user.count({ where: { ...active, lastActiveAt: { gte: weekAgo } } }),
       // Complete = displayName + bio + gender set + city (all non-empty).
@@ -264,27 +297,69 @@ export class GrowthService {
           ],
         },
       }),
+      this.prisma.user.count({
+        where: { ...active, onboardingCompletedAt: { not: null } },
+      }),
       this.prisma.referralCode.aggregate({ _sum: { clicks: true, shares: true } }),
       this.prisma.referralAttribution.count({ where: { referralCodeId: { not: null } } }),
+      this.prisma.swipe.count(),
+      this.prisma.swipe.count({ where: { createdAt: { gte: todayStart } } }),
+      this.prisma.swipe.count({ where: { action: 'LIKE' } }),
+      this.prisma.swipe.count({ where: { action: 'SUPERLIKE' } }),
+      this.prisma.swipe.count({ where: { action: 'PASS' } }),
+      this.prisma.match.count(),
+      this.prisma.match.count({ where: { createdAt: { gte: todayStart } } }),
+      this.prisma.conversation.count(),
+      this.prisma.message.count(),
+      this.prisma.message.count({ where: { createdAt: { gte: todayStart } } }),
+      this.prisma.block.count(),
+      this.prisma.report.count(),
       this.prisma.report.count({ where: { status: 'OPEN' } }),
+      this.prisma.report.groupBy({ by: ['status'], _count: { _all: true } }),
       this.prisma.feedback.count({ where: { status: 'NEW' } }),
       this.prisma.feedback.count(),
+      this.prisma.feedback.aggregate({ _avg: { rating: true } }),
+      this.beta.view(),
     ]);
     const totalClicks = codeTotals._sum.clicks ?? 0;
+    const reportCounts = { OPEN: 0, REVIEWED: 0, RESOLVED: 0, DISMISSED: 0 };
+    for (const row of reportsByStatus) reportCounts[row.status] = row._count._all;
     return {
       totalUsers,
+      registrationsToday,
+      registrationsThisWeek,
       dau,
       wau,
+      completeProfiles,
       // Percent (0-100) of non-deleted users with a complete profile.
       profileCompletionRate: totalUsers > 0 ? round((completeProfiles / totalUsers) * 100, 2) : 0,
+      onboardingCompleted,
+      onboardingCompletionRate:
+        totalUsers > 0 ? round((onboardingCompleted / totalUsers) * 100, 2) : 0,
       // Ratio: successful attributions per invite click.
       inviteConversion: conversion(successfulReferrals, totalClicks),
       totalClicks,
       totalShares: codeTotals._sum.shares ?? 0,
       successfulReferrals,
+      swipes: swipesTotal,
+      swipesToday,
+      likes,
+      superlikes,
+      passes,
+      matches,
+      matchesToday,
+      conversations,
+      messages,
+      messagesToday,
+      blocks,
+      reports: reportsTotal,
       reportsOpen,
+      reportsByStatus: reportCounts,
       feedbackNew,
       feedbackTotal,
+      feedbackAverageRating:
+        feedbackRating._avg.rating === null ? null : round(feedbackRating._avg.rating, 2),
+      beta,
     };
   }
 }

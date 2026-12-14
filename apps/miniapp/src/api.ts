@@ -16,9 +16,34 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** Machine-readable code from the API body ({ code } / { error }), if sent. */
+    public code?: string,
+    /** Parsed response body, when there was one (e.g. 503 health payload). */
+    public body?: unknown,
   ) {
     super(message);
   }
+}
+
+export type BetaRegistrationErrorKind = 'betaFull' | 'inviteOnly';
+
+const INVITE_ONLY_RE =
+  /invite[-_ ]?only|invitation (is )?required|invite (is )?required|referral (code )?(is )?required|INVITE_ONLY|INVITATION_REQUIRED|INVALID_REFERRAL/i;
+const BETA_FULL_RE =
+  /beta[^.]*\b(full|cap|capacity|limit|closed)\b|max(imum)?[^.]*users|user (cap|limit)|registration[^.]*\b(closed|full|limit|cap)\b|capacity (reached|full)|waitlist|BETA_FULL|BETA_CAP|REGISTRATION_CLOSED/i;
+
+/**
+ * Classify a registration rejection caused by beta gating (user cap reached
+ * or invite-only mode) so the UI can show a friendly bilingual message
+ * instead of a generic error. Matches on the API code and/or message text,
+ * defensively, since the exact backend wording is not part of the contract.
+ */
+export function betaRegistrationErrorKind(err: unknown): BetaRegistrationErrorKind | null {
+  if (!(err instanceof ApiError)) return null;
+  const haystack = `${err.code ?? ''} ${err.message}`;
+  if (INVITE_ONLY_RE.test(haystack)) return 'inviteOnly';
+  if (BETA_FULL_RE.test(haystack)) return 'betaFull';
+  return null;
 }
 
 const REFRESH_KEY = 'loveverse.refreshToken';
@@ -298,6 +323,40 @@ export interface BetaStats {
   reportsOpen: number;
   feedbackNew: number;
   feedbackTotal: number;
+  /**
+   * Extended launch metrics. `null` when the API does not send them yet —
+   * the dashboard hides those tiles instead of showing misleading zeros.
+   */
+  registrationsToday: number | null;
+  registrationsThisWeek: number | null;
+  totalSwipes: number | null;
+  totalLikes: number | null;
+  totalMatches: number | null;
+  totalMessages: number | null;
+}
+
+/** Admin beta gating settings. `maxUsers: null` = no cap. */
+export interface BetaSettings {
+  /** null = no cap (API represents unlimited as 0). */
+  maxUsers: number | null;
+  inviteOnly: boolean;
+  currentUsers: number | null;
+  spotsRemaining: number | null;
+}
+
+export interface AdminHealthCheck {
+  name: string;
+  /** Raw status text from the API ('ok', 'up', 'down', …), lower-cased. */
+  status: string;
+  detail: string | null;
+}
+
+export interface AdminHealth {
+  status: string;
+  checks: AdminHealthCheck[];
+  uptimeSeconds: number | null;
+  timestamp: string | null;
+  version: string | null;
 }
 
 const asNumber = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
@@ -364,8 +423,21 @@ export function normalizeAdminFeedback(payload: unknown): AdminFeedback {
   };
 }
 
+/** First finite number among `keys`, searching the record then nested groups. */
+function pickNumber(r: Raw, keys: string[], groups: string[] = []): number | null {
+  const records = [r, ...groups.map((g) => asRecord(r[g]))];
+  for (const rec of records) {
+    for (const key of keys) {
+      const v = rec[key];
+      if (typeof v === 'number' && Number.isFinite(v)) return v;
+    }
+  }
+  return null;
+}
+
 export function normalizeBetaStats(payload: unknown): BetaStats {
   const r = unwrap(payload, 'stats');
+  const groups = ['registrations', 'activity', 'engagement', 'totals'];
   return {
     totalUsers: asNumber(r.totalUsers),
     dau: asNumber(r.dau),
@@ -378,6 +450,77 @@ export function normalizeBetaStats(payload: unknown): BetaStats {
     reportsOpen: asNumber(r.reportsOpen),
     feedbackNew: asNumber(r.feedbackNew),
     feedbackTotal: asNumber(r.feedbackTotal),
+    registrationsToday:
+      pickNumber(r, ['registrationsToday', 'registeredToday', 'newUsersToday', 'signupsToday']) ??
+      pickNumber(asRecord(r.registrations), ['today', 'day']),
+    registrationsThisWeek:
+      pickNumber(r, [
+        'registrationsThisWeek',
+        'registrationsWeek',
+        'registeredThisWeek',
+        'newUsersThisWeek',
+        'signupsThisWeek',
+      ]) ?? pickNumber(asRecord(r.registrations), ['thisWeek', 'week', 'last7Days']),
+    totalSwipes: pickNumber(r, ['totalSwipes', 'swipes', 'swipeCount'], groups),
+    totalLikes: pickNumber(r, ['totalLikes', 'likes', 'likeCount'], groups),
+    totalMatches: pickNumber(r, ['totalMatches', 'matches', 'matchCount'], groups),
+    totalMessages: pickNumber(r, ['totalMessages', 'messages', 'messageCount'], groups),
+  };
+}
+
+export function normalizeBetaSettings(payload: unknown): BetaSettings {
+  const r = unwrap(payload, 'settings', 'betaSettings');
+  const max = r.maxUsers ?? r.maxBetaUsers ?? r.userCap;
+  return {
+    maxUsers: typeof max === 'number' && Number.isFinite(max) && max > 0 ? max : null,
+    inviteOnly: r.inviteOnly === true || r.inviteOnly === 'true',
+    currentUsers: typeof r.currentUsers === 'number' ? r.currentUsers : null,
+    spotsRemaining: typeof r.spotsRemaining === 'number' ? r.spotsRemaining : null,
+  };
+}
+
+function normalizeHealthCheck(name: string, v: unknown): AdminHealthCheck {
+  if (typeof v === 'boolean') return { name, status: v ? 'ok' : 'down', detail: null };
+  if (typeof v === 'string') return { name, status: v.toLowerCase(), detail: null };
+  const r = asRecord(v);
+  return {
+    name,
+    status: (
+      asString(r.status) ?? (r.ok === true ? 'ok' : r.ok === false ? 'down' : 'unknown')
+    ).toLowerCase(),
+    detail: asString(r.detail) ?? asString(r.message),
+  };
+}
+
+export function normalizeAdminHealth(payload: unknown): AdminHealth {
+  const r = unwrap(payload, 'health');
+  const rawChecks = r.checks ?? r.services ?? r.components;
+  let checks: AdminHealthCheck[] = [];
+  if (Array.isArray(rawChecks)) {
+    checks = rawChecks.map((item, i) => {
+      const rec = asRecord(item);
+      return normalizeHealthCheck(asString(rec.name) ?? `check-${i + 1}`, item);
+    });
+  } else if (rawChecks && typeof rawChecks === 'object') {
+    checks = Object.entries(rawChecks as Raw).map(([name, v]) => normalizeHealthCheck(name, v));
+  }
+  // Some shapes report components as top-level fields instead of a checks map.
+  for (const name of ['database', 'db', 'redis', 'bot', 'telegram', 'api']) {
+    if (r[name] !== undefined && !checks.some((c) => c.name === name)) {
+      checks.push(normalizeHealthCheck(name, r[name]));
+    }
+  }
+  return {
+    status: (asString(r.status) ?? 'unknown').toLowerCase(),
+    checks,
+    uptimeSeconds:
+      typeof r.uptimeSeconds === 'number'
+        ? r.uptimeSeconds
+        : typeof r.uptime === 'number'
+          ? r.uptime
+          : null,
+    timestamp: asString(r.timestamp) ?? asString(r.checkedAt) ?? asString(r.time),
+    version: asString(r.version),
   };
 }
 
@@ -419,10 +562,19 @@ export class ApiClient {
       const refreshed = await this.refresh().catch(() => false);
       if (refreshed) return this.request<T>(path, init, false);
     }
-    const body = (await res.json().catch(() => ({}))) as { message?: string | string[] };
+    const body = (await res.json().catch(() => ({}))) as {
+      message?: string | string[];
+      code?: string;
+      error?: string;
+    };
     if (!res.ok) {
       const message = Array.isArray(body.message) ? body.message[0] : body.message;
-      throw new ApiError(res.status, message ?? `HTTP ${res.status}`);
+      throw new ApiError(
+        res.status,
+        message ?? `HTTP ${res.status}`,
+        typeof body.code === 'string' ? body.code : body.error,
+        body,
+      );
     }
     return body as T;
   }
@@ -609,6 +761,76 @@ export class ApiClient {
 
   async adminBetaStats(): Promise<BetaStats> {
     return normalizeBetaStats(await this.request<unknown>('/growth/admin/beta-stats'));
+  }
+
+  /**
+   * Beta settings / admin health live under /admin/* in the deployed API;
+   * fall back to the /growth/admin/* aliases on 404 so either routing works.
+   */
+  private async adminRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+    try {
+      return await this.request<T>(`/admin/${path}`, init);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        return this.request<T>(`/growth/admin/${path}`, init);
+      }
+      throw err;
+    }
+  }
+
+  async adminBetaSettings(): Promise<BetaSettings> {
+    return normalizeBetaSettings(await this.adminRequest<unknown>('beta-settings'));
+  }
+
+  async updateAdminBetaSettings(settings: {
+    maxUsers: number | null;
+    inviteOnly: boolean;
+  }): Promise<BetaSettings> {
+    return normalizeBetaSettings(
+      await this.adminRequest<unknown>('beta-settings', {
+        method: 'PUT',
+        // API: maxUsers 0 = unlimited.
+        body: JSON.stringify({ maxUsers: settings.maxUsers ?? 0, inviteOnly: settings.inviteOnly }),
+      }),
+    );
+  }
+
+  async adminHealth(): Promise<AdminHealth> {
+    try {
+      return normalizeAdminHealth(await this.adminRequest<unknown>('health'));
+    } catch (err) {
+      // DB-down health returns 503 with the same body shape — show it as
+      // degraded/down in the dashboard instead of "unavailable".
+      if (err instanceof ApiError && err.status === 503 && err.body) {
+        return normalizeAdminHealth(err.body);
+      }
+      throw err;
+    }
+  }
+
+  // ---- Account data: export / deletion ----
+
+  /** Full JSON export of the signed-in user's data (GET /auth/me/export). */
+  async exportMyData(): Promise<unknown> {
+    return this.request<unknown>('/auth/me/export');
+  }
+
+  /**
+   * Permanently delete the signed-in account. The API requires an explicit
+   * confirmation payload; local tokens are cleared either way on success.
+   */
+  async deleteMyAccount(): Promise<void> {
+    await this.request<unknown>('/auth/me', {
+      method: 'DELETE',
+      body: JSON.stringify({ confirmation: 'DELETE' }),
+    });
+    this.clearSession();
+  }
+
+  /** Drop local tokens without calling the API (e.g. after deletion). */
+  clearSession(): void {
+    this.accessToken = null;
+    this.storage?.removeItem(REFRESH_KEY);
   }
 
   get hasSession(): boolean {

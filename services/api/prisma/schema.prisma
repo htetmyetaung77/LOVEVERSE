@@ -324,3 +324,18 @@ model Feedback {
   @@index([category, createdAt])
   @@map("user_feedback")
 }
+
+/// Singleton (id = 1) admin-controlled beta access settings.
+/// Row is created lazily from BETA_* env defaults;
+/// once present, the DB row wins over env.
+model BetaSettings {
+  id          Int      @id @default(1)
+  /// 0 = unlimited.
+  maxUsers    Int      @default(0)
+  inviteOnly  Boolean  @default(false)
+  updatedById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("beta_settings")
+}

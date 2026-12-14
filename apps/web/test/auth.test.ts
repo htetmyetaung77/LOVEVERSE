@@ -274,3 +274,48 @@ describe('feedback requests', () => {
     expect((error as AuthError).status).toBe(429);
   });
 });
+
+describe('beta gating registration errors', () => {
+  const input = { email: 'a@b.co', password: 'longenough', dateOfBirth: '2000-05-01' };
+
+  it('maps beta-cap rejections to betaFull (message or code)', async () => {
+    for (const body of [
+      { message: 'The beta is full. Please try again later.' },
+      { message: 'Registration closed', code: 'BETA_FULL' },
+      { message: 'Maximum beta users reached' },
+    ]) {
+      const client = createAuthClient({
+        fetchFn: vi.fn(async () => jsonResponse(403, body)),
+        storage: memoryStorage(),
+      });
+      const error = await client.register(input).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(AuthError);
+      expect((error as AuthError).code).toBe('betaFull');
+    }
+  });
+
+  it('maps invite-only rejections to inviteOnly (message or code)', async () => {
+    for (const body of [
+      { message: 'Registration is invite-only during beta.' },
+      { message: 'Forbidden', code: 'INVITE_ONLY' },
+      { message: 'An invitation is required to join.' },
+    ]) {
+      const client = createAuthClient({
+        fetchFn: vi.fn(async () => jsonResponse(403, body)),
+        storage: memoryStorage(),
+      });
+      const error = await client.register(input).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(AuthError);
+      expect((error as AuthError).code).toBe('inviteOnly');
+    }
+  });
+
+  it('does not misclassify ordinary auth errors as beta gating', async () => {
+    const client = createAuthClient({
+      fetchFn: vi.fn(async () => jsonResponse(401, { message: 'Invalid email or password.' })),
+      storage: memoryStorage(),
+    });
+    const error = await client.login('a@b.co', 'whatever').catch((e: unknown) => e);
+    expect((error as AuthError).code).toBe('invalidCredentials');
+  });
+});

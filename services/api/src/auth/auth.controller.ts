@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
@@ -7,6 +7,7 @@ import {
   GoogleAuthDto,
   LoginDto,
   RefreshDto,
+  DeleteAccountDto,
   RegisterDto,
   ResetPasswordDto,
   TelegramAuthDto,
@@ -101,7 +102,13 @@ export class AuthController {
   @HttpCode(200)
   @Post('google')
   google(@Body() dto: GoogleAuthDto, @Req() req: ReqLike) {
-    return this.auth.googleLogin(dto.idToken, dto.dateOfBirth, dto.displayName, meta(req));
+    return this.auth.googleLogin(
+      dto.idToken,
+      dto.dateOfBirth,
+      dto.displayName,
+      meta(req),
+      dto.referralCode,
+    );
   }
 
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
@@ -116,6 +123,35 @@ export class AuthController {
   @Get('me')
   me(@CurrentUser() user: AuthenticatedUser) {
     return this.auth.me(user.id);
+  }
+
+  /** Own-data JSON export (see AuthService.exportData). */
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @Get('me/export')
+  exportMe(@CurrentUser() user: AuthenticatedUser) {
+    return this.auth.exportData(user.id);
+  }
+
+  /**
+   * Delete own account. Body: { password } for password accounts,
+   * { confirmation: "DELETE" } for passwordless accounts.
+   * POST alias for clients/proxies that cannot send a DELETE body.
+   */
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(200)
+  @Delete('me')
+  deleteMe(@CurrentUser() user: AuthenticatedUser, @Body() dto: DeleteAccountDto) {
+    return this.auth.deleteAccount(user.id, dto);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(200)
+  @Post('me/delete')
+  deleteMeAlias(@CurrentUser() user: AuthenticatedUser, @Body() dto: DeleteAccountDto) {
+    return this.auth.deleteAccount(user.id, dto);
   }
 
   @ApiBearerAuth()

@@ -1,4 +1,7 @@
-import { PrismaService } from '../prisma/prisma.service';
+import { Prisma } from '@prisma/client';
+
+/** Prisma client or interactive-transaction client (structural subset). */
+export type ReferralDb = Pick<Prisma.TransactionClient, 'referralCode' | 'referralAttribution'>;
 
 /**
  * Referral codes are shared as `ref_<CODE>` (Telegram startapp/start
@@ -11,7 +14,7 @@ export function referralCodeCandidates(raw: string): string[] {
   return [...new Set([trimmed, stripped, stripped.toUpperCase()].filter(Boolean))];
 }
 
-export async function findReferralCode(prisma: PrismaService, raw: string) {
+export async function findReferralCode(prisma: Pick<ReferralDb, 'referralCode'>, raw: string) {
   const candidates = referralCodeCandidates(raw);
   if (!candidates.length) return null;
   return prisma.referralCode.findFirst({ where: { code: { in: candidates } } });
@@ -24,7 +27,7 @@ export async function findReferralCode(prisma: PrismaService, raw: string) {
  * registration never fails because of a referral code.
  */
 export async function attributeReferral(
-  prisma: PrismaService,
+  prisma: ReferralDb,
   newUserId: string,
   rawCode: string | undefined,
   source: string,

@@ -1007,3 +1007,101 @@ button:disabled {
   text-align: left;
   color: var(--text);
 }
+
+/* Empty Discover guidance */
+.empty-discover {
+  gap: 16px;
+}
+.empty-discover-head {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.guidance-row {
+  display: flex;
+  gap: 14px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.guidance-icon {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  background: var(--card-strong);
+  border: 1px solid var(--border);
+}
+.guidance-cta {
+  margin-top: 10px;
+  padding: 10px 18px;
+}
+
+/* Profile data + danger zone */
+.danger-zone {
+  border-color: rgba(255, 84, 112, 0.55);
+  background: linear-gradient(160deg, rgba(255, 84, 112, 0.12), rgba(255, 84, 112, 0.04));
+}
+.danger-zone h3 {
+  color: #ff8fa5;
+}
+.delete-modal {
+  border-color: rgba(255, 84, 112, 0.55);
+}
+
+/* Admin beta settings + health */
+.settings-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.toggle {
+  flex: none;
+  width: 56px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.08);
+  padding: 3px;
+  display: inline-flex;
+  justify-content: flex-start;
+  transition: background 0.15s ease;
+}
+.toggle .toggle-knob {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s ease;
+}
+.toggle.on {
+  background: var(--accent);
+  justify-content: flex-end;
+}
+.health-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.health-dot {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 50%;
+  background: #ffd166;
+}
+.health-dot.ok {
+  background: #4ade80;
+  box-shadow: 0 0 8px rgba(74, 222, 128, 0.8);
+}
+.health-dot.down {
+  background: var(--danger);
+  box-shadow: 0 0 8px rgba(255, 84, 112, 0.8);
+}

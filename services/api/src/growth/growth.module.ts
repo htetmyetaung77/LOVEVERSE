@@ -1,10 +1,11 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
+import { BetaSettingsModule } from '../beta/beta-settings.module';
 import { GrowthAdminController, GrowthController } from './growth.controller';
 import { GrowthService } from './growth.service';
 
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, BetaSettingsModule],
   controllers: [GrowthController, GrowthAdminController],
   providers: [GrowthService],
   exports: [GrowthService],

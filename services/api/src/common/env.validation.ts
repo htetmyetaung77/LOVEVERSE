@@ -15,6 +15,9 @@ export interface EnvConfig {
   JWT_ACCESS_TTL_SECONDS: number;
   JWT_REFRESH_TTL_DAYS: number;
   TELEGRAM_AUTH_MAX_AGE_SECONDS: number;
+  /** Beta access seed defaults (DB row wins once created). 0 = unlimited. */
+  BETA_MAX_USERS: number;
+  BETA_INVITE_ONLY: boolean;
 }
 
 /** Safe env loading: validates shape, never logs secret values. */
@@ -55,5 +58,17 @@ export function validateEnv(raw: Record<string, unknown>): EnvConfig {
     JWT_ACCESS_TTL_SECONDS: positiveInt('JWT_ACCESS_TTL_SECONDS', 900),
     JWT_REFRESH_TTL_DAYS: positiveInt('JWT_REFRESH_TTL_DAYS', 30),
     TELEGRAM_AUTH_MAX_AGE_SECONDS: positiveInt('TELEGRAM_AUTH_MAX_AGE_SECONDS', 86400),
+    BETA_MAX_USERS: (() => {
+      const v = Number(raw.BETA_MAX_USERS ?? 0);
+      if (!Number.isInteger(v) || v < 0) {
+        throw new Error('Invalid BETA_MAX_USERS: must be a non-negative integer (0 = unlimited)');
+      }
+      return v;
+    })(),
+    BETA_INVITE_ONLY: ['true', '1', 'yes'].includes(
+      String(raw.BETA_INVITE_ONLY ?? '')
+        .trim()
+        .toLowerCase(),
+    ),
   };
 }

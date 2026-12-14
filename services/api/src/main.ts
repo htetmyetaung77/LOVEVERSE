@@ -5,6 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { normalizeBotUrls } from './bot/bot-urls';
+import { API_VERSION } from './common/version';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { existsSync } from 'fs';
 import { join, sep } from 'path';
@@ -170,7 +171,7 @@ async function bootstrap() {
   const swagger = new DocumentBuilder()
     .setTitle('LOVEVERSE API')
     .setDescription('LOVEVERSE backend — Backend foundation + authentication')
-    .setVersion('0.2.0')
+    .setVersion(API_VERSION)
     .build();
   SwaggerModule.setup('docs', app, SwaggerModule.createDocument(app, swagger));
 

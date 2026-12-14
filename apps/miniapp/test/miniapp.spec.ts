@@ -4,11 +4,14 @@ import {
   ApiClient,
   ApiError,
   asArray,
+  betaRegistrationErrorKind,
   normalizeCompletion,
   normalizeConversations,
   normalizeDiscover,
   normalizeMatches,
   normalizeAdminFeedback,
+  normalizeAdminHealth,
+  normalizeBetaSettings,
   normalizeBetaStats,
   normalizeInvite,
   normalizeMessages,
@@ -530,5 +533,206 @@ describe('Beta growth API methods (mocked fetch)', () => {
       expect(t('my', key), key).not.toBe(t('en', key));
     }
     expect(t('en', 'app.onboard.ageNote')).toContain('18');
+  });
+});
+
+describe('Beta launch prep (settings, health, export, delete, gating errors)', () => {
+  function recordingApi(handler: (url: string, init: RequestInit) => Response) {
+    const calls: { url: string; method: string; body: unknown }[] = [];
+    const fetchFn = vi.fn(async (url: string, init: RequestInit = {}) => {
+      calls.push({
+        url,
+        method: init.method ?? 'GET',
+        body: init.body ? JSON.parse(init.body as string) : undefined,
+      });
+      return handler(url, init);
+    });
+    const storage = fakeStorage();
+    return {
+      api: new ApiClient('https://api.example', fetchFn as never, storage),
+      calls,
+      storage,
+    };
+  }
+
+  it('extended beta stats normalize when present and stay null when absent', async () => {
+    const { api } = recordingApi(() =>
+      json(200, {
+        totalUsers: 500,
+        registrationsToday: 12,
+        registrationsThisWeek: 80,
+        totalSwipes: 9000,
+        totalLikes: 3000,
+        totalMatches: 400,
+        totalMessages: 5200,
+      }),
+    );
+    expect(await api.adminBetaStats()).toMatchObject({
+      registrationsToday: 12,
+      registrationsThisWeek: 80,
+      totalSwipes: 9000,
+      totalLikes: 3000,
+      totalMatches: 400,
+      totalMessages: 5200,
+    });
+    const legacy = normalizeBetaStats({ totalUsers: 10 });
+    expect(legacy.registrationsToday).toBeNull();
+    expect(legacy.totalSwipes).toBeNull();
+    expect(legacy.totalMessages).toBeNull();
+    const nested = normalizeBetaStats({
+      registrations: { today: 3, thisWeek: 21 },
+      activity: { swipes: 100, likes: 40, matches: 9, messages: 55 },
+    });
+    expect(nested).toMatchObject({
+      registrationsToday: 3,
+      registrationsThisWeek: 21,
+      totalSwipes: 100,
+      totalLikes: 40,
+      totalMatches: 9,
+      totalMessages: 55,
+    });
+  });
+
+  it('beta settings GET/PUT use the contract path and body', async () => {
+    const { api, calls } = recordingApi((url, init) =>
+      init.method === 'PUT'
+        ? json(200, { maxUsers: 1000, inviteOnly: true })
+        : json(200, { settings: { maxUsers: null, inviteOnly: false } }),
+    );
+    expect(await api.adminBetaSettings()).toEqual({
+      maxUsers: null,
+      inviteOnly: false,
+      currentUsers: null,
+      spotsRemaining: null,
+    });
+    expect(await api.updateAdminBetaSettings({ maxUsers: 1000, inviteOnly: true })).toEqual({
+      maxUsers: 1000,
+      inviteOnly: true,
+      currentUsers: null,
+      spotsRemaining: null,
+    });
+    expect(calls[0]).toMatchObject({
+      url: 'https://api.example/admin/beta-settings',
+      method: 'GET',
+    });
+    expect(calls[1]).toMatchObject({
+      url: 'https://api.example/admin/beta-settings',
+      method: 'PUT',
+      body: { maxUsers: 1000, inviteOnly: true },
+    });
+    // Unlimited is sent as maxUsers: 0 (API convention).
+    await api.updateAdminBetaSettings({ maxUsers: null, inviteOnly: false });
+    expect(calls[2].body).toEqual({ maxUsers: 0, inviteOnly: false });
+  });
+
+  it('admin health normalizes checks maps, arrays and top-level components', async () => {
+    const { api, calls } = recordingApi(() =>
+      json(200, {
+        status: 'ok',
+        uptimeSeconds: 7200,
+        timestamp: '2026-12-15T00:00:00Z',
+        checks: { database: { status: 'ok' }, bot: 'up' },
+      }),
+    );
+    const health = await api.adminHealth();
+    expect(calls[0].url).toBe('https://api.example/admin/health');
+    expect(health.status).toBe('ok');
+    expect(health.uptimeSeconds).toBe(7200);
+    expect(health.checks).toEqual([
+      { name: 'database', status: 'ok', detail: null },
+      { name: 'bot', status: 'up', detail: null },
+    ]);
+    expect(normalizeAdminHealth({ status: 'degraded', database: false }).checks).toEqual([
+      { name: 'database', status: 'down', detail: null },
+    ]);
+    expect(normalizeAdminHealth(null)).toMatchObject({ status: 'unknown', checks: [] });
+    expect(normalizeBetaSettings({})).toEqual({
+      maxUsers: null,
+      inviteOnly: false,
+      currentUsers: null,
+      spotsRemaining: null,
+    });
+    // API view shape: maxUsers 0 = unlimited, with live counts.
+    expect(
+      normalizeBetaSettings({
+        maxUsers: 0,
+        inviteOnly: true,
+        currentUsers: 42,
+        spotsRemaining: null,
+      }),
+    ).toEqual({ maxUsers: null, inviteOnly: true, currentUsers: 42, spotsRemaining: null });
+    expect(normalizeAdminHealth({ status: 'degraded', database: 'down' }).checks).toEqual([
+      { name: 'database', status: 'down', detail: null },
+    ]);
+  });
+
+  it('export downloads data and delete sends confirmation then clears session', async () => {
+    const { api, calls, storage } = recordingApi((url) =>
+      url.endsWith('/auth/me/export')
+        ? json(200, { user: { id: 'u1' }, profile: { displayName: 'Thiri' } })
+        : json(200, { deleted: true }),
+    );
+    storage.setItem('loveverse.refreshToken', 'ref');
+    expect(await api.exportMyData()).toMatchObject({ user: { id: 'u1' } });
+    await api.deleteMyAccount();
+    expect(calls[0]).toMatchObject({ url: 'https://api.example/auth/me/export', method: 'GET' });
+    expect(calls[1]).toMatchObject({
+      url: 'https://api.example/auth/me',
+      method: 'DELETE',
+      body: { confirmation: 'DELETE' },
+    });
+    expect(storage.getItem('loveverse.refreshToken')).toBeNull();
+    expect(api.hasSession).toBe(false);
+  });
+
+  it('beta gating errors classify by code or message, others stay null', () => {
+    expect(betaRegistrationErrorKind(new ApiError(403, 'Beta is full'))).toBe('betaFull');
+    expect(betaRegistrationErrorKind(new ApiError(403, 'x', 'BETA_FULL'))).toBe('betaFull');
+    expect(betaRegistrationErrorKind(new ApiError(403, 'Registration is invite-only'))).toBe(
+      'inviteOnly',
+    );
+    expect(betaRegistrationErrorKind(new ApiError(403, 'x', 'INVITE_ONLY'))).toBe('inviteOnly');
+    expect(betaRegistrationErrorKind(new ApiError(401, 'Unauthorized'))).toBeNull();
+    expect(betaRegistrationErrorKind(new Error('Beta is full'))).toBeNull();
+  });
+
+  it('beta launch UI strings exist in Myanmar and English', () => {
+    const keys = [
+      'app.discover.inviteFriends',
+      'app.discover.inviteFriendsBody',
+      'app.discover.completeProfileBody',
+      'app.discover.broadenTitle',
+      'app.discover.broadenBody',
+      'app.profile.dataTitle',
+      'app.profile.exportData',
+      'app.profile.dangerTitle',
+      'app.profile.deleteAccount',
+      'app.profile.deleteTitle',
+      'app.profile.deleteBody',
+      'app.profile.deleteTypeHint',
+      'app.profile.deleteConfirm',
+      'app.profile.deletedTitle',
+      'app.admin.registrationsToday',
+      'app.admin.registrationsWeek',
+      'app.admin.swipes',
+      'app.admin.likes',
+      'app.admin.matches',
+      'app.admin.messages',
+      'app.admin.settingsTitle',
+      'app.admin.maxUsers',
+      'app.admin.inviteOnly',
+      'app.admin.saveSettings',
+      'app.admin.healthTitle',
+      'app.admin.healthOk',
+      'app.error.betaFull',
+      'app.error.inviteOnly',
+      'web.auth.error.betaFull',
+      'web.auth.error.inviteOnly',
+    ];
+    for (const key of keys) {
+      expect(t('en', key), key).not.toBe(key);
+      expect(t('my', key), key).not.toBe(key);
+      expect(t('my', key), key).not.toBe(t('en', key));
+    }
   });
 });

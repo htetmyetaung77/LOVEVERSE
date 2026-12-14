@@ -4,7 +4,9 @@ import type { Locale } from '@loveverse/shared';
 import {
   ApiError,
   type AdminFeedback,
+  type AdminHealth,
   type ApiClient,
+  type BetaSettings,
   type BetaStats,
   type FeedbackCategory,
   type InviteInfo,
@@ -439,6 +441,21 @@ export function FeedbackView({
 
 // ---- Admin beta dashboard (admin role only; API enforces too) ----
 
+const HEALTH_OK = ['ok', 'up', 'healthy', 'pass', 'passing', 'operational'];
+const HEALTH_DOWN = ['down', 'error', 'fail', 'failing', 'failed', 'unhealthy', 'critical'];
+
+function healthKind(status: string): 'ok' | 'down' | 'degraded' {
+  if (HEALTH_OK.includes(status)) return 'ok';
+  if (HEALTH_DOWN.includes(status)) return 'down';
+  return 'degraded';
+}
+
+function formatUptime(seconds: number): string {
+  if (seconds < 3600) return `${Math.max(1, Math.round(seconds / 60))}m`;
+  if (seconds < 86400) return `${Math.round((seconds / 3600) * 10) / 10}h`;
+  return `${Math.round((seconds / 86400) * 10) / 10}d`;
+}
+
 export function AdminBetaView({
   api,
   locale,
@@ -453,9 +470,13 @@ export function AdminBetaView({
   const tr = trOf(locale);
   const [stats, setStats] = useState<BetaStats | null>(null);
   const [feedback, setFeedback] = useState<AdminFeedback | null>(null);
+  const [settings, setSettings] = useState<BetaSettings | null>(null);
+  const [maxUsersInput, setMaxUsersInput] = useState('');
+  const [health, setHealth] = useState<AdminHealth | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [marking, setMarking] = useState<string | null>(null);
+  const [savingSettings, setSavingSettings] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -466,14 +487,54 @@ export function AdminBetaView({
       setFeedback(f);
     } catch {
       setError(true);
-    } finally {
       setLoading(false);
+      return;
     }
+    // Beta settings + health are newer endpoints: load them defensively so
+    // a missing/failed one never breaks the rest of the dashboard.
+    const [settingsResult, healthResult] = await Promise.allSettled([
+      api.adminBetaSettings(),
+      api.adminHealth(),
+    ]);
+    if (settingsResult.status === 'fulfilled') {
+      setSettings(settingsResult.value);
+      setMaxUsersInput(
+        settingsResult.value.maxUsers === null ? '' : String(settingsResult.value.maxUsers),
+      );
+    } else {
+      setSettings(null);
+    }
+    setHealth(healthResult.status === 'fulfilled' ? healthResult.value : null);
+    setLoading(false);
   }, [api]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  const saveSettings = async () => {
+    if (!settings || savingSettings) return;
+    const trimmed = maxUsersInput.trim();
+    const maxUsers = trimmed === '' ? null : Number(trimmed);
+    if (maxUsers !== null && (!Number.isInteger(maxUsers) || maxUsers < 0)) {
+      notify(tr('app.admin.settingsInvalid'));
+      return;
+    }
+    setSavingSettings(true);
+    try {
+      const saved = await api.updateAdminBetaSettings({
+        maxUsers,
+        inviteOnly: settings.inviteOnly,
+      });
+      setSettings(saved);
+      setMaxUsersInput(saved.maxUsers === null ? '' : String(saved.maxUsers));
+      notify(tr('app.admin.settingsSaved'));
+    } catch {
+      notify(tr('app.common.actionFailed'));
+    } finally {
+      setSavingSettings(false);
+    }
+  };
 
   const markRead = async (id: string) => {
     setMarking(id);
@@ -501,6 +562,15 @@ export function AdminBetaView({
     }
   };
 
+  const healthLabel = (status: string) =>
+    tr(
+      healthKind(status) === 'ok'
+        ? 'app.admin.healthOk'
+        : healthKind(status) === 'down'
+          ? 'app.admin.healthDown'
+          : 'app.admin.healthDegraded',
+    );
+
   return (
     <section className="view">
       <ViewHead
@@ -518,8 +588,56 @@ export function AdminBetaView({
           <StatGrid
             items={[
               { icon: '👥', value: String(stats.totalUsers), label: tr('app.admin.totalUsers') },
+              ...(stats.registrationsToday !== null
+                ? [
+                    {
+                      icon: '🌱',
+                      value: String(stats.registrationsToday),
+                      label: tr('app.admin.registrationsToday'),
+                    },
+                  ]
+                : []),
+              ...(stats.registrationsThisWeek !== null
+                ? [
+                    {
+                      icon: '🗓️',
+                      value: String(stats.registrationsThisWeek),
+                      label: tr('app.admin.registrationsWeek'),
+                    },
+                  ]
+                : []),
               { icon: '☀️', value: String(stats.dau), label: tr('app.admin.dau') },
               { icon: '📅', value: String(stats.wau), label: tr('app.admin.wau') },
+              ...(stats.totalSwipes !== null
+                ? [
+                    {
+                      icon: '🔥',
+                      value: String(stats.totalSwipes),
+                      label: tr('app.admin.swipes'),
+                    },
+                  ]
+                : []),
+              ...(stats.totalLikes !== null
+                ? [{ icon: '♥️', value: String(stats.totalLikes), label: tr('app.admin.likes') }]
+                : []),
+              ...(stats.totalMatches !== null
+                ? [
+                    {
+                      icon: '💘',
+                      value: String(stats.totalMatches),
+                      label: tr('app.admin.matches'),
+                    },
+                  ]
+                : []),
+              ...(stats.totalMessages !== null
+                ? [
+                    {
+                      icon: '✉️',
+                      value: String(stats.totalMessages),
+                      label: tr('app.admin.messages'),
+                    },
+                  ]
+                : []),
               {
                 icon: '✨',
                 value: `${Math.round(stats.profileCompletionRate * 10) / 10}%`,
@@ -546,6 +664,107 @@ export function AdminBetaView({
               },
             ]}
           />
+
+          <article className="card stack">
+            <h3>{tr('app.admin.settingsTitle')}</h3>
+            {settings === null ? (
+              <p className="muted small">{tr('app.admin.settingsUnavailable')}</p>
+            ) : (
+              <>
+                <p className="muted small">{tr('app.admin.settingsBody')}</p>
+                {(settings.currentUsers !== null || settings.spotsRemaining !== null) && (
+                  <p className="muted small">
+                    {settings.currentUsers !== null &&
+                      `${tr('app.admin.currentUsers')}: ${settings.currentUsers}`}
+                    {settings.currentUsers !== null && settings.spotsRemaining !== null
+                      ? ' • '
+                      : ''}
+                    {settings.spotsRemaining !== null &&
+                      `${tr('app.admin.spotsRemaining')}: ${settings.spotsRemaining}`}
+                  </p>
+                )}
+                <label className="field">
+                  {tr('app.admin.maxUsers')}
+                  <input
+                    inputMode="numeric"
+                    value={maxUsersInput}
+                    placeholder={tr('app.admin.maxUsersPlaceholder')}
+                    onChange={(e) => setMaxUsersInput(e.target.value)}
+                  />
+                  <span className="muted small">{tr('app.admin.maxUsersHint')}</span>
+                </label>
+                <div className="settings-row">
+                  <div className="grow left">
+                    <strong className="block">{tr('app.admin.inviteOnly')}</strong>
+                    <p className="muted small">{tr('app.admin.inviteOnlyBody')}</p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={settings.inviteOnly}
+                    aria-label={tr('app.admin.inviteOnly')}
+                    className={`toggle${settings.inviteOnly ? ' on' : ''}`}
+                    onClick={() =>
+                      setSettings((prev) =>
+                        prev ? { ...prev, inviteOnly: !prev.inviteOnly } : prev,
+                      )
+                    }
+                  >
+                    <span className="toggle-knob" />
+                  </button>
+                </div>
+                <button
+                  className="primary wide"
+                  disabled={savingSettings}
+                  onClick={() => void saveSettings()}
+                >
+                  {savingSettings ? tr('app.profile.saving') : tr('app.admin.saveSettings')}
+                </button>
+              </>
+            )}
+          </article>
+
+          <article className="card stack">
+            <h3>{tr('app.admin.healthTitle')}</h3>
+            {health === null ? (
+              <p className="muted small">{tr('app.admin.healthUnavailable')}</p>
+            ) : (
+              <>
+                <div className="row center-row">
+                  <span
+                    className={`health-dot ${healthKind(health.status) === 'ok' ? 'ok' : healthKind(health.status) === 'down' ? 'down' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <strong className="grow left">{healthLabel(health.status)}</strong>
+                  {health.version && <span className="muted small">v{health.version}</span>}
+                </div>
+                {health.checks.map((check) => (
+                  <div key={check.name} className="health-row">
+                    <span
+                      className={`health-dot ${healthKind(check.status) === 'ok' ? 'ok' : healthKind(check.status) === 'down' ? 'down' : ''}`}
+                      aria-hidden="true"
+                    />
+                    <span className="grow left">
+                      {check.name}
+                      {check.detail ? (
+                        <span className="muted small block">{check.detail}</span>
+                      ) : null}
+                    </span>
+                    <span className="muted small">{healthLabel(check.status)}</span>
+                  </div>
+                ))}
+                {(health.uptimeSeconds !== null || health.timestamp) && (
+                  <p className="muted small">
+                    {health.uptimeSeconds !== null &&
+                      `${tr('app.admin.healthUptime')}: ${formatUptime(health.uptimeSeconds)}`}
+                    {health.uptimeSeconds !== null && health.timestamp ? ' • ' : ''}
+                    {health.timestamp &&
+                      `${tr('app.admin.healthCheckedAt')}: ${formatDate(locale, health.timestamp)}`}
+                  </p>
+                )}
+              </>
+            )}
+          </article>
 
           <article className="card stack">
             <h3>{tr('app.admin.feedbackList')}</h3>

@@ -5,6 +5,7 @@ import {
   ApiClient,
   ApiError,
   apiBaseUrl,
+  betaRegistrationErrorKind,
   type Conversation,
   type DiscoverProfile,
   type Match,
@@ -25,7 +26,7 @@ import { AdminBetaView, FeedbackView, InviteView, OnboardingView } from './Growt
 
 type View =
   'discover' | 'matches' | 'chat' | 'profile' | 'premium' | 'invite' | 'feedback' | 'admin';
-type Phase = 'loading' | 'dob' | 'onboarding' | 'ready' | 'error' | 'no-telegram';
+type Phase = 'loading' | 'dob' | 'onboarding' | 'ready' | 'error' | 'no-telegram' | 'deleted';
 
 const api = new ApiClient(apiBaseUrl());
 const REPORT_REASONS = ['spam', 'harassment', 'fake', 'inappropriate', 'other'] as const;
@@ -349,11 +350,13 @@ function DiscoverView({
   locale,
   notify,
   goProfile,
+  goInvite,
   openChat,
 }: {
   locale: Locale;
   notify: (msg: string) => void;
   goProfile: () => void;
+  goInvite: () => void;
   openChat: (conversationId: string, other: PublicUser) => void;
 }) {
   const tr = useCallback((key: string) => t(locale, key), [locale]);
@@ -456,13 +459,49 @@ function DiscoverView({
           onAction={() => void load()}
         />
       ) : !top ? (
-        <StateCard
-          icon="🌙"
-          title={tr('app.discover.emptyTitle')}
-          body={tr('app.discover.emptyBody')}
-          actionLabel={tr('app.discover.completeProfile')}
-          onAction={goProfile}
-        />
+        <section className="card stack empty-discover">
+          <div className="empty-discover-head">
+            <div className="state-icon">🌙</div>
+            <h2>{tr('app.discover.emptyTitle')}</h2>
+            <p className="muted">{tr('app.discover.emptyBody')}</p>
+          </div>
+          <div className="guidance-row">
+            <span className="guidance-icon" aria-hidden="true">
+              🎁
+            </span>
+            <div className="grow left">
+              <strong className="block">{tr('app.discover.inviteFriends')}</strong>
+              <p className="muted small">{tr('app.discover.inviteFriendsBody')}</p>
+              <button className="primary guidance-cta" onClick={goInvite}>
+                {tr('app.discover.inviteFriends')}
+              </button>
+            </div>
+          </div>
+          <div className="guidance-row">
+            <span className="guidance-icon" aria-hidden="true">
+              ✨
+            </span>
+            <div className="grow left">
+              <strong className="block">{tr('app.discover.completeProfile')}</strong>
+              <p className="muted small">{tr('app.discover.completeProfileBody')}</p>
+              <button className="ghost guidance-cta" onClick={goProfile}>
+                {tr('app.discover.completeProfile')}
+              </button>
+            </div>
+          </div>
+          <div className="guidance-row">
+            <span className="guidance-icon" aria-hidden="true">
+              🔭
+            </span>
+            <div className="grow left">
+              <strong className="block">{tr('app.discover.broadenTitle')}</strong>
+              <p className="muted small">{tr('app.discover.broadenBody')}</p>
+              <button className="ghost guidance-cta" onClick={() => void load()}>
+                ↻ {tr('app.common.refresh')}
+              </button>
+            </div>
+          </div>
+        </section>
       ) : (
         <>
           <div className="card-stack">
@@ -985,6 +1024,7 @@ function ProfileView({
   openFeedback,
   openAdmin,
   signOut,
+  onAccountDeleted,
 }: {
   locale: Locale;
   user: SessionUser | null;
@@ -994,6 +1034,7 @@ function ProfileView({
   openFeedback: () => void;
   openAdmin: () => void;
   signOut: () => void;
+  onAccountDeleted: () => void;
 }) {
   const tr = useCallback((key: string) => t(locale, key), [locale]);
   const [form, setForm] = useState<ProfileForm>(EMPTY_FORM);
@@ -1002,6 +1043,10 @@ function ProfileView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteText, setDeleteText] = useState('');
+  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -1097,6 +1142,41 @@ function ProfileView({
       notify(tr('app.common.actionFailed'));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const exportData = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const data = await api.exportMyData();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'loveverse-my-data.json';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+      notify(tr('app.profile.exportDone'));
+    } catch {
+      notify(tr('app.common.actionFailed'));
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const deleteAccount = async () => {
+    if (deleting || deleteText.trim() !== 'DELETE') return;
+    setDeleting(true);
+    try {
+      await api.deleteMyAccount();
+      setDeleteOpen(false);
+      onAccountDeleted();
+    } catch {
+      notify(tr('app.common.actionFailed'));
+      setDeleting(false);
     }
   };
 
@@ -1318,6 +1398,72 @@ function ProfileView({
           {tr('app.profile.signOut')}
         </button>
       </section>
+
+      <section className="card stack">
+        <h3>{tr('app.profile.dataTitle')}</h3>
+        <p className="muted small">{tr('app.profile.dataBody')}</p>
+        <button className="ghost" disabled={exporting} onClick={() => void exportData()}>
+          ⬇️ {exporting ? tr('app.profile.exporting') : tr('app.profile.exportData')}
+        </button>
+      </section>
+
+      <section className="card stack danger-zone">
+        <h3>⚠️ {tr('app.profile.dangerTitle')}</h3>
+        <p className="muted small">{tr('app.profile.dangerBody')}</p>
+        <button
+          className="ghost danger-outline"
+          onClick={() => {
+            setDeleteText('');
+            setDeleteOpen(true);
+          }}
+        >
+          {tr('app.profile.deleteAccount')}
+        </button>
+      </section>
+
+      {deleteOpen && (
+        <div className="modal-backdrop">
+          <div
+            className="modal delete-modal"
+            role="alertdialog"
+            aria-modal="true"
+            aria-label={tr('app.profile.deleteTitle')}
+          >
+            <div className="sheet-head">
+              <h3>⚠️ {tr('app.profile.deleteTitle')}</h3>
+              <button
+                className="icon-btn"
+                aria-label={tr('app.common.close')}
+                disabled={deleting}
+                onClick={() => setDeleteOpen(false)}
+              >
+                ✕
+              </button>
+            </div>
+            <p className="muted">{tr('app.profile.deleteBody')}</p>
+            <label className="field">
+              {tr('app.profile.deleteTypeHint')}
+              <input
+                value={deleteText}
+                autoComplete="off"
+                autoCapitalize="characters"
+                placeholder="DELETE"
+                onChange={(e) => setDeleteText(e.target.value)}
+              />
+            </label>
+            <button
+              className="danger wide"
+              disabled={deleting || deleteText.trim() !== 'DELETE'}
+              onClick={() => void deleteAccount()}
+            >
+              {deleting ? tr('app.profile.deleting') : tr('app.profile.deleteConfirm')}
+            </button>
+            <button className="ghost wide" disabled={deleting} onClick={() => setDeleteOpen(false)}>
+              {tr('app.common.cancel')}
+            </button>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
@@ -1417,12 +1563,20 @@ export default function App() {
         setPhase('dob');
         return;
       }
+      // Beta gating (cap reached / invite-only) gets a friendly explanation
+      // instead of a generic failure — this is a new registration being
+      // turned away, not an app error.
+      const betaKind = betaRegistrationErrorKind(err);
       setErrorKey(
-        err instanceof ApiError && err.status === 0
-          ? 'app.error.network'
-          : err instanceof ApiError && err.status === 401
-            ? 'app.error.sessionExpired'
-            : 'app.error.generic',
+        betaKind === 'betaFull'
+          ? 'app.error.betaFull'
+          : betaKind === 'inviteOnly'
+            ? 'app.error.inviteOnly'
+            : err instanceof ApiError && err.status === 0
+              ? 'app.error.network'
+              : err instanceof ApiError && err.status === 401
+                ? 'app.error.sessionExpired'
+                : 'app.error.generic',
       );
       setPhase('error');
     }
@@ -1479,6 +1633,16 @@ export default function App() {
             {t(locale, 'app.retry')}
           </button>
         )}
+      </main>
+    );
+  }
+
+  if (phase === 'deleted') {
+    return (
+      <main className="screen center">
+        <div className="logo">💜</div>
+        <h1>{t(locale, 'app.profile.deletedTitle')}</h1>
+        <p className="muted">{t(locale, 'app.profile.deletedBody')}</p>
       </main>
     );
   }
@@ -1555,6 +1719,7 @@ export default function App() {
             locale={locale}
             notify={notify}
             goProfile={() => setView('profile')}
+            goInvite={() => setView('invite')}
             openChat={openChat}
           />
         )}
@@ -1594,6 +1759,10 @@ export default function App() {
             openFeedback={() => setView('feedback')}
             openAdmin={() => setView('admin')}
             signOut={() => void api.logout().then(() => setPhase('no-telegram'))}
+            onAccountDeleted={() => {
+              setUser(null);
+              setPhase('deleted');
+            }}
           />
         )}
         {view === 'premium' && <PremiumView locale={locale} onBack={() => setView('profile')} />}

@@ -1,5 +1,6 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { API_VERSION } from '../common/version';
 
 @ApiTags('health')
 @Controller('health')
@@ -10,7 +11,7 @@ export class HealthController {
     return {
       status: 'ok',
       service: 'loveverse-api',
-      version: '0.2.0',
+      version: API_VERSION,
       timestamp: new Date().toISOString(),
       uptimeSeconds: Math.round(process.uptime()),
     };

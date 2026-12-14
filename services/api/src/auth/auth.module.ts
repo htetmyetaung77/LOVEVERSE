@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
+import { BetaSettingsModule } from '../beta/beta-settings.module';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { GoogleAuthService } from './google.service';
@@ -9,7 +10,7 @@ import { TelegramAuthService } from './telegram.service';
 import { TokenService } from './token.service';
 
 @Module({
-  imports: [JwtModule.register({})],
+  imports: [JwtModule.register({}), BetaSettingsModule],
   controllers: [AuthController],
   providers: [
     AuthService,

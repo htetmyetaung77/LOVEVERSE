@@ -306,7 +306,15 @@ export class DatingService {
   }
 
   async sendMessage(userId: string, conversationId: string, body: string) {
-    await this.assertMember(userId, conversationId);
+    const conversation = await this.assertMember(userId, conversationId);
+    const otherId =
+      conversation.match.userAId === userId
+        ? conversation.match.userBId
+        : conversation.match.userAId;
+    const other = await this.prisma.user.findUnique({ where: { id: otherId } });
+    if (!other || other.deletedAt || other.isBanned) {
+      throw new ForbiddenException('This user is no longer available');
+    }
     const trimmed = body.trim();
     if (!trimmed) throw new BadRequestException('Message body must not be empty');
     const [message] = await this.prisma.$transaction([

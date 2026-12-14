@@ -30,3 +30,24 @@ PORT=3000 node dist/main.js   # GET /health
   `prisma migrate deploy`, cleaned up after the run. When tests run as
   root, the helper is staged to a temp dir and run as `nobody` because
   Postgres refuses to run as root.
+
+## Beta launch prep (v0.3.0)
+
+- `GET|PUT /admin/beta-settings` (ADMIN): `{maxUsers, inviteOnly,
+  currentUsers, spotsRemaining}`; `maxUsers: 0` = unlimited. Seeded
+  from `BETA_MAX_USERS` / `BETA_INVITE_ONLY` env on first use, then
+  DB-controlled. Enforced on new email/Telegram/Google registrations
+  only, with coded 403s: `BETA_FULL`, `INVITE_ONLY`,
+  `INVALID_REFERRAL_CODE` (body: `{statusCode, code, message, requestId}`).
+- `GET /growth/admin/beta-stats` (ADMIN): registrations today/week,
+  DAU/WAU, profile/onboarding completion, swipes/likes/superlikes/
+  passes, matches, conversations, messages, blocks, reports by status,
+  feedback, invite conversion, beta settings summary.
+- `GET /admin/health` (ADMIN): DB ping + latency, uptime, version,
+  beta summary (503 when DB is down). All errors go through a
+  structured JSON log filter (no secrets/PII/bodies/query strings)
+  and carry an `x-request-id` header + `requestId` body field.
+- `GET /auth/me/export`: own-data JSON export. `DELETE /auth/me`
+  (or `POST /auth/me/delete`): `{password}` for password accounts,
+  `{confirmation: "DELETE"}` for passwordless; anonymizes the account,
+  revokes sessions, anonymizes sent messages in place.

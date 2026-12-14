@@ -35,6 +35,8 @@ export type AuthErrorCode =
   | 'invalidCredentials'
   | 'emailTaken'
   | 'underage'
+  | 'betaFull'
+  | 'inviteOnly'
   | 'tooMany'
   | 'feedbackLimit'
   | 'network'
@@ -135,10 +137,24 @@ export function validateFeedback(message: string): 'required' | 'tooLong' | null
 
 // ---- client -----------------------------------------------------------------
 
+const INVITE_ONLY_RE =
+  /invite[-_ ]?only|invitation (is )?required|invite (is )?required|referral (code )?(is )?required|INVITE_ONLY|INVITATION_REQUIRED|INVALID_REFERRAL/i;
+const BETA_FULL_RE =
+  /beta[^.]*\b(full|cap|capacity|limit|closed)\b|max(imum)?[^.]*users|user (cap|limit)|registration[^.]*\b(closed|full|limit|cap)\b|capacity (reached|full)|waitlist|BETA_FULL|BETA_CAP|REGISTRATION_CLOSED/i;
+
 function mapError(status: number, body: unknown, feedback: boolean): AuthError {
   const raw = (body as { message?: unknown } | null)?.message;
   const message = Array.isArray(raw) ? raw.join(' ') : typeof raw === 'string' ? raw : '';
+  const code = (body as { code?: unknown; error?: unknown } | null)?.code;
+  const errorField = (body as { error?: unknown } | null)?.error;
+  const haystack = `${typeof code === 'string' ? code : ''} ${
+    typeof errorField === 'string' ? errorField : ''
+  } ${message}`;
   if (status === 429) return new AuthError(status, feedback ? 'feedbackLimit' : 'tooMany');
+  // Beta gating: a turned-away registration is not a user mistake, so it
+  // gets its own friendly bilingual message (checked before generic codes).
+  if (INVITE_ONLY_RE.test(haystack)) return new AuthError(status, 'inviteOnly');
+  if (BETA_FULL_RE.test(haystack)) return new AuthError(status, 'betaFull');
   if (status === 409 || /already registered|email.*taken/i.test(message)) {
     return new AuthError(status, 'emailTaken');
   }

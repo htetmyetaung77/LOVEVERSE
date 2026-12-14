@@ -135,3 +135,10 @@ Updated: 2026-12-13
 - APIs: /growth/invite (+share/click), /growth/referrals, /growth/onboarding/complete, /growth/feedback, /growth/admin/feedback (+read), /growth/admin/beta-stats; referral attribution on new telegram/email registration (self/duplicate prevented, no cash rewards); bot /start ref_CODE records click.
 - Tests: API 41/41 (6 suites, growth 5 new); prisma validate/generate, build, typecheck, lint pass.
 - MiniApp growth UI (invite dashboard, onboarding flow, feedback, admin beta view) NOT yet implemented — pending.
+
+## Public Website (2026-12-14)
+- Next.js static-export website in apps/web served by the single NestJS staging service at / ; Mini App moved to /app (Vite base /app/); API, /health, /docs and /telegram/webhook routes unchanged and shielded from static mounts.
+- Pages: Landing, About, Features (Dating/Discover/Match/Chat), Safety & Privacy, FAQ, Contact/Feedback, Login, Register; sitemap.xml + robots.txt. Myanmar (default) + English via packages/i18n web.* keys (163 per locale); mobile-first premium dark branding matching Mini App; SEO metadata + OpenGraph/Twitter; clear 18+ notices; no fake testimonials/stats; no payments.
+- Auth: website email login/register against existing NestJS /auth APIs (same accounts/DB as Mini App), access token in memory, refresh in sessionStorage with rotation restore, logout revokes; DOB 18+ validated client + server. Contact feedback posts to existing authenticated /growth/feedback; logged-out users are prompted to log in / use Telegram (no fabricated contact email).
+- Bot: WEBAPP_URL stays the service origin (no env change needed); menu button + inline web_app keyboard normalize to <origin>/app, webhook stays <origin>/telegram/webhook.
+- Dockerfile builds shared/i18n -> api -> miniapp -> web in the one Render staging service; render.yaml unchanged except comments. No production deploy, no destructive DB commands.

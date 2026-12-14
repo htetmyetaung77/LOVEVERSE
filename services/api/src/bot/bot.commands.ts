@@ -2,6 +2,7 @@ import { Bot, Context, InlineKeyboard } from 'grammy';
 import type { BotFullInfo } from 'grammy/types';
 import { t } from '@loveverse/i18n';
 import type { Locale } from '@loveverse/shared';
+import { normalizeBotUrls } from './bot-urls';
 
 export interface BotProfileSummary {
   displayName: string;
@@ -12,7 +13,10 @@ export interface BotProfileSummary {
 export interface BotDeps {
   /** Look up a linked LOVEVERSE account by Telegram user id. */
   findProfile(telegramId: bigint): Promise<BotProfileSummary | null>;
-  /** HTTPS Mini App URL; button is omitted when unset/invalid. */
+  /**
+   * HTTPS service origin (WEBAPP_URL), optionally with a trailing /app;
+   * the button always opens <origin>/app. Omitted when unset/invalid.
+   */
   webAppUrl?: string;
   /** Record an invite click for a `/start ref_<CODE>` payload. */
   recordReferralClick?(code: string): Promise<void>;
@@ -22,8 +26,9 @@ const localeOf = (ctx: Context): Locale =>
   ctx.from?.language_code?.startsWith('my') ? 'my' : 'en';
 
 function openAppKeyboard(webAppUrl?: string): InlineKeyboard | undefined {
-  if (!webAppUrl || !webAppUrl.startsWith('https://')) return undefined;
-  return new InlineKeyboard().webApp('💘 LOVEVERSE', webAppUrl);
+  const urls = normalizeBotUrls(webAppUrl);
+  if (!urls || !urls.baseUrl.startsWith('https://')) return undefined;
+  return new InlineKeyboard().webApp('💘 LOVEVERSE', urls.miniAppUrl);
 }
 
 /**

@@ -225,6 +225,218 @@ export const catalogs: Record<Locale, Record<string, string>> = {
     'app.admin.markRead': 'Mark read',
     'app.admin.read': 'Read',
     'app.admin.new': 'New',
+    'web.nav.home': 'Home',
+    'web.nav.about': 'About',
+    'web.nav.features': 'Features',
+    'web.nav.safety': 'Safety',
+    'web.nav.faq': 'FAQ',
+    'web.nav.contact': 'Contact',
+    'web.nav.login': 'Log in',
+    'web.nav.register': 'Create account',
+    'web.common.openApp': 'Open Mini App',
+    'web.common.telegram': 'Open in Telegram',
+    'web.common.ageNotice': '18+ only. LOVEVERSE is strictly for adults aged 18 and over.',
+    'web.common.freeBeta': 'Free beta — every feature is free right now, and no payment is taken.',
+    'web.common.sameAccount':
+      'One account works everywhere: the same email and password sign you in on this website and in the Telegram Mini App.',
+    'web.common.loading': 'Loading…',
+    'web.common.logout': 'Log out',
+    'web.common.loggedInAs': 'Signed in as {email}',
+    'web.common.language': 'Language',
+    'web.footer.tagline': 'Meet • Match • Chat — in Myanmar and English.',
+    'web.footer.rights': 'LOVEVERSE. All rights reserved.',
+    'web.footer.age': 'You must be 18 or older to use LOVEVERSE.',
+    'web.home.metaTitle': 'LOVEVERSE — Meet, Match, Chat (18+)',
+    'web.home.metaDescription':
+      'LOVEVERSE is a dating and social app for adults in Myanmar and beyond. Discover people, match when you both like each other, and chat safely — in Myanmar and English. Free beta, 18+ only.',
+    'web.home.badge': 'Free public beta',
+    'web.home.title': 'Meet someone who makes your heart skip.',
+    'web.home.subtitle':
+      'LOVEVERSE helps adults discover new people, match when the feeling is mutual, and start real conversations — safely, in Myanmar and English.',
+    'web.home.ctaPrimary': 'Create free account',
+    'web.home.ctaSecondary': 'See how it works',
+    'web.home.featuresTitle': 'Everything you need to meet your person',
+    'web.home.f1.title': 'Discover',
+    'web.home.f1.body':
+      'Browse profiles of people near your world. Like, pass, or send a Super Like to really stand out.',
+    'web.home.f2.title': 'Match',
+    'web.home.f2.body':
+      'When you both like each other, it is a match. No guessing — interest is always mutual before anyone can message you.',
+    'web.home.f3.title': 'Chat',
+    'web.home.f3.body':
+      'Start a one-to-one conversation with your matches and get to know each other at your own pace.',
+    'web.home.howTitle': 'How it works',
+    'web.home.step1.title': 'Create your profile',
+    'web.home.step1.body':
+      'Sign up with email or through Telegram, confirm you are 18+, and add a photo, a short bio, your city and interests.',
+    'web.home.step2.title': 'Discover and like',
+    'web.home.step2.body':
+      'Swipe through profiles in Discover. A complete profile shows up more often and earns more matches.',
+    'web.home.step3.title': 'Match and chat',
+    'web.home.step3.body':
+      'When the like is mutual, you match instantly and can start chatting right away.',
+    'web.home.safetyTitle': 'Built with safety first',
+    'web.home.safetyBody':
+      'Report or block anyone in two taps, keep your contact details private until you choose to share them, and only ever receive messages from people you matched with.',
+    'web.home.safetyCta': 'Read our safety guide',
+    'web.home.betaTitle': 'Free during beta',
+    'web.home.betaBody':
+      'LOVEVERSE is in free public beta. Discover, matching, chat and Premium features are free for everyone right now — no payment is taken yet.',
+    'web.home.finalTitle': 'Your person could be one swipe away.',
+    'web.home.finalBody':
+      'Join LOVEVERSE today on the web or in Telegram. It only takes a minute to create your profile.',
+    'web.about.metaTitle': 'About LOVEVERSE',
+    'web.about.metaDescription':
+      'What LOVEVERSE is, who it is for, and the values behind our Myanmar-first dating and social app for adults (18+).',
+    'web.about.title': 'About LOVEVERSE',
+    'web.about.body1':
+      'LOVEVERSE is a dating and social app made first for Myanmar, with full Myanmar and English support. We believe meeting new people should feel warm, respectful and safe — whether you are looking for a serious relationship, new friends, or simply good conversation.',
+    'web.about.body2':
+      'You can use LOVEVERSE on this website and as a Telegram Mini App, with one account for both. The app is currently in free public beta, and feedback from early members shapes what we build next.',
+    'web.about.valuesTitle': 'What we stand for',
+    'web.about.v1.title': 'Respect first',
+    'web.about.v1.body':
+      'Mutual matching means nobody can message you unless you both chose each other. Harassment, scams and fake profiles can be reported and blocked instantly.',
+    'web.about.v2.title': 'Made for Myanmar',
+    'web.about.v2.body':
+      'Myanmar language everywhere, local cities and interests, and a design that works well on the phones people here actually use.',
+    'web.about.v3.title': 'Honest and transparent',
+    'web.about.v3.body':
+      'No fake profiles, no invented numbers, and no payments during beta. What you see is what the app really offers today.',
+    'web.features.metaTitle': 'Features — Discover, Match, Chat',
+    'web.features.metaDescription':
+      'Explore LOVEVERSE features: Discover profiles, mutual matching, one-to-one chat, rich profiles and Premium — free during beta, 18+ only.',
+    'web.features.title': 'Features',
+    'web.features.intro':
+      'Simple, focused features that help adults meet, match and talk — without the noise.',
+    'web.features.discover.title': 'Discover',
+    'web.features.discover.body':
+      'Swipe through profiles with photos, bios, cities and interests. Like the people who catch your eye, pass on the rest, and use Super Like when someone really stands out.',
+    'web.features.match.title': 'Mutual matching',
+    'web.features.match.body':
+      'A match happens only when you both like each other. Your matches are collected in one place so you never lose track of a connection.',
+    'web.features.chat.title': 'One-to-one chat',
+    'web.features.chat.body':
+      'Chat privately with your matches. Conversations stay between the two of you, and you can report or block from inside any chat.',
+    'web.features.profile.title': 'A profile that sounds like you',
+    'web.features.profile.body':
+      'Add photos, a short honest bio, your city and your interests. A complete profile appears in Discover and helps the right people find you.',
+    'web.features.premium.title': 'Premium, free in beta',
+    'web.features.premium.body':
+      'Premium and VIP extras — such as unlimited likes and seeing who liked you — are free for everyone during the public beta. No payment is taken yet.',
+    'web.safety.metaTitle': 'Safety & Privacy',
+    'web.safety.metaDescription':
+      'How LOVEVERSE keeps adults safe: mutual matching, report and block tools, privacy controls and practical tips for meeting people online. 18+ only.',
+    'web.safety.title': 'Safety & Privacy',
+    'web.safety.intro':
+      'Meeting new people should be exciting, not risky. Here is how LOVEVERSE protects you, and what you can do to stay safe.',
+    'web.safety.s1.title': 'You control who can reach you',
+    'web.safety.s1.body':
+      'Only people you matched with can message you. If someone makes you uncomfortable, block them and they can no longer see your profile or contact you.',
+    'web.safety.s2.title': 'Report anything that feels wrong',
+    'web.safety.s2.body':
+      'Every profile and chat has a report option for spam, scams, harassment, fake profiles and inappropriate content. Reports help us keep the community clean.',
+    'web.safety.s3.title': 'Keep private details private',
+    'web.safety.s3.body':
+      'Never share your password, bank details, one-time codes or exact home address with someone you met online. LOVEVERSE will never ask for your password or payment during beta.',
+    'web.safety.s4.title': 'Meeting in person',
+    'web.safety.s4.body':
+      'If you decide to meet, choose a public place, tell a friend where you are going, arrange your own transport, and trust your instincts — leave whenever you feel uncomfortable.',
+    'web.safety.ageTitle': 'Adults only (18+)',
+    'web.safety.ageBody':
+      'LOVEVERSE is strictly for people aged 18 and over. Date of birth is required at sign-up, and underage accounts are removed.',
+    'web.safety.note':
+      'If you ever feel unsafe or see something that breaks our rules, report it in the app or contact us through the feedback page or the Telegram bot.',
+    'web.faq.metaTitle': 'Frequently Asked Questions',
+    'web.faq.metaDescription':
+      'Answers about LOVEVERSE: who can join, how matching works, Telegram Mini App, pricing during free beta, safety and account help.',
+    'web.faq.title': 'Frequently asked questions',
+    'web.faq.q1': 'Who can use LOVEVERSE?',
+    'web.faq.a1':
+      'Adults aged 18 and over. You confirm your date of birth when you create an account, on the website or in Telegram.',
+    'web.faq.q2': 'Is LOVEVERSE free?',
+    'web.faq.a2':
+      'Yes. LOVEVERSE is in free public beta and every feature, including Premium extras, is free right now. No payment is taken yet, and we will announce clearly before that ever changes.',
+    'web.faq.q3': 'How does matching work?',
+    'web.faq.a3':
+      'In Discover you like or pass on profiles. If someone you liked also likes you back, you match and can start a one-to-one chat.',
+    'web.faq.q4': 'Do I need Telegram to use LOVEVERSE?',
+    'web.faq.a4':
+      'No. You can register with email on this website. If you prefer Telegram, open our bot and use the Mini App — it is the same account and the same people.',
+    'web.faq.q5': 'Which languages are supported?',
+    'web.faq.a5':
+      'Myanmar and English, across the website, the Mini App and the bot. You can switch language at any time.',
+    'web.faq.q6': 'How do I report or block someone?',
+    'web.faq.a6':
+      'Open the menu on their profile or in your chat and choose Report or Block. Blocked people cannot see you or message you again.',
+    'web.contact.metaTitle': 'Contact & Feedback',
+    'web.contact.metaDescription':
+      'Send LOVEVERSE your feedback, bug reports and feature ideas, or reach us through the Telegram bot.',
+    'web.contact.title': 'Contact & Feedback',
+    'web.contact.intro':
+      'Tell us what works, what does not, and what you would love to see next. Beta feedback directly shapes LOVEVERSE.',
+    'web.contact.loginPrompt':
+      'Please log in to send feedback from the website, so we can follow up on your report. You can also reach us any time through the Telegram bot.',
+    'web.contact.category': 'Category',
+    'web.contact.cat.general': 'General feedback',
+    'web.contact.cat.bug': 'Bug report',
+    'web.contact.cat.feature': 'Feature request',
+    'web.contact.cat.other': 'Other',
+    'web.contact.rating': 'Your rating (optional)',
+    'web.contact.ratingNone': 'No rating',
+    'web.contact.message': 'Your message',
+    'web.contact.messagePh': 'What happened? What would you like to see?',
+    'web.contact.submit': 'Send feedback',
+    'web.contact.sending': 'Sending…',
+    'web.contact.success':
+      'Thank you! Your feedback was sent and helps us make LOVEVERSE better for everyone.',
+    'web.contact.sendAnother': 'Send more feedback',
+    'web.contact.required': 'Please write a message first.',
+    'web.contact.tooLong': 'Please keep your message to 1,000 characters or fewer.',
+    'web.contact.rateLimited':
+      'You have reached the feedback limit (5 per day). Please try again tomorrow.',
+    'web.contact.antiSpam':
+      'To prevent spam, feedback is limited to 5 messages per account per day.',
+    'web.auth.email': 'Email',
+    'web.auth.emailPh': 'you@example.com',
+    'web.auth.password': 'Password',
+    'web.auth.passwordPh': 'Your password',
+    'web.auth.displayName': 'Display name (optional)',
+    'web.auth.displayNamePh': 'e.g. Thiri',
+    'web.auth.dob': 'Date of birth',
+    'web.auth.dobHint': 'You must be 18 or older to join LOVEVERSE.',
+    'web.auth.passwordHint': 'At least 8 characters.',
+    'web.auth.submitting': 'Please wait…',
+    'web.auth.loggedInTitle': 'You are signed in',
+    'web.auth.loggedInBody':
+      'Your account is ready. Open the Mini App to discover people, match and chat.',
+    'web.auth.error.invalidCredentials': 'Invalid email or password. Please check and try again.',
+    'web.auth.error.emailTaken': 'This email is already registered. Try logging in instead.',
+    'web.auth.error.underage': 'You must be 18 or older to use LOVEVERSE.',
+    'web.auth.error.tooMany': 'Too many attempts. Please wait a minute and try again.',
+    'web.auth.error.network': 'Cannot reach the server. Check your connection and try again.',
+    'web.auth.error.generic': 'Something went wrong. Please try again.',
+    'web.auth.validation.email': 'Please enter a valid email address.',
+    'web.auth.validation.password': 'Please enter your password.',
+    'web.auth.validation.passwordShort': 'Password must be at least 8 characters.',
+    'web.auth.validation.dob': 'Please enter your date of birth.',
+    'web.auth.validation.displayName': 'Display name must be 80 characters or fewer.',
+    'web.login.metaTitle': 'Log in to LOVEVERSE',
+    'web.login.metaDescription':
+      'Log in to your LOVEVERSE account with email and password. The same account works on the website and in the Telegram Mini App. 18+ only.',
+    'web.login.title': 'Welcome back',
+    'web.login.subtitle': 'Log in with the email and password you registered with.',
+    'web.login.submit': 'Log in',
+    'web.login.noAccount': 'New to LOVEVERSE?',
+    'web.login.registerLink': 'Create an account',
+    'web.register.metaTitle': 'Create your LOVEVERSE account',
+    'web.register.metaDescription':
+      'Create a free LOVEVERSE account with email and password, confirm you are 18+, and start discovering people. Free beta.',
+    'web.register.title': 'Create your account',
+    'web.register.subtitle': 'Free during beta. It only takes a minute to get started.',
+    'web.register.submit': 'Create account',
+    'web.register.haveAccount': 'Already have an account?',
+    'web.register.loginLink': 'Log in',
   },
   my: {
     'auth.underage': 'LOVEVERSE ကို အသက် ၁၈ နှစ်ပြည့်မှသာ သုံးနိုင်ပါသည်။',
@@ -446,6 +658,214 @@ export const catalogs: Record<Locale, Record<string, string>> = {
     'app.admin.markRead': 'ဖတ်ပြီးအဖြစ် မှတ်ရန်',
     'app.admin.read': 'ဖတ်ပြီး',
     'app.admin.new': 'အသစ်',
+    'web.nav.home': 'ပင်မ',
+    'web.nav.about': 'အကြောင်း',
+    'web.nav.features': 'Feature များ',
+    'web.nav.safety': 'လုံခြုံရေး',
+    'web.nav.faq': 'မေးလေ့ရှိသော မေးခွန်းများ',
+    'web.nav.contact': 'ဆက်သွယ်ရန်',
+    'web.nav.login': 'အကောင့်ဝင်ရန်',
+    'web.nav.register': 'အကောင့်ဖွင့်ရန်',
+    'web.common.openApp': 'Mini App ဖွင့်ရန်',
+    'web.common.telegram': 'Telegram မှာ ဖွင့်ရန်',
+    'web.common.ageNotice': '၁၈+ သာ။ LOVEVERSE က အသက် ၁၈ နှစ်ပြည့်သူများအတွက်သာ ဖြစ်ပါတယ်။',
+    'web.common.freeBeta': 'အခမဲ့ beta — feature အားလုံး အခု အခမဲ့ဖြစ်ပြီး ငွေကောက်ခံခြင်း မရှိပါ။',
+    'web.common.sameAccount':
+      'အကောင့်တစ်ခုတည်းနဲ့ နေရာတိုင်းမှာ သုံးနိုင်ပါတယ် — ဒီ website မှာရော Telegram Mini App မှာပါ email နဲ့ password အတူတူပဲ ဖြစ်ပါတယ်။',
+    'web.common.loading': 'ဖွင့်နေပါတယ်…',
+    'web.common.logout': 'အကောင့်ထွက်ရန်',
+    'web.common.loggedInAs': '{email} အဖြစ် ဝင်ထားပါတယ်',
+    'web.common.language': 'ဘာသာစကား',
+    'web.footer.tagline': 'တွေ့ဆုံ • Match • Chat — မြန်မာလိုရော English လိုပါ ရပါတယ်။',
+    'web.footer.rights': 'LOVEVERSE။ အခွင့်အရေးအားလုံး လက်ဝယ်ရှိပါတယ်။',
+    'web.footer.age': 'LOVEVERSE ကို သုံးဖို့ အသက် ၁၈ နှစ်ပြည့်ရပါမယ်။',
+    'web.home.metaTitle': 'LOVEVERSE — တွေ့ဆုံ၊ Match၊ Chat (၁၈+)',
+    'web.home.metaDescription':
+      'LOVEVERSE က မြန်မာနိုင်ငံနှင့် အခြားနေရာများမှ အရွယ်ရောက်သူများအတွက် dating နှင့် social app ဖြစ်ပါတယ်။ လူတွေကို ရှာဖွေ၊ နှစ်ယောက်စလုံး ကြိုက်ရင် match လုပ်၊ လုံခြုံစွာ chat ပြောနိုင်ပါတယ် — မြန်မာလိုရော English လိုပါ ရပါတယ်။ အခမဲ့ beta၊ ၁၈+ သာ။',
+    'web.home.badge': 'အခမဲ့ public beta',
+    'web.home.title': 'ရင်ခုန်စေမယ့်သူနဲ့ တွေ့ဆုံလိုက်ပါ။',
+    'web.home.subtitle':
+      'LOVEVERSE က အရွယ်ရောက်သူတွေ လူအသစ်တွေ ရှာဖွေဖို့၊ ခံစားချက် အပြန်အလှန် ရှိရင် match လုပ်ဖို့နဲ့ တကယ့် စကားပြောဆိုမှုတွေ စတင်ဖို့ ကူညီပေးပါတယ် — လုံခြုံစွာ၊ မြန်မာလိုရော English လိုပါ ရပါတယ်။',
+    'web.home.ctaPrimary': 'အခမဲ့ အကောင့်ဖွင့်ရန်',
+    'web.home.ctaSecondary': 'အသုံးပြုပုံ ကြည့်ရန်',
+    'web.home.featuresTitle': 'သင့်လူနဲ့ တွေ့ဖို့ လိုအပ်တာ အားလုံး',
+    'web.home.f1.title': 'ရှာဖွေရန် (Discover)',
+    'web.home.f1.body':
+      'သင့်ပတ်ဝန်းကျင်က လူတွေရဲ့ profile တွေကို ကြည့်ပါ။ Like လုပ်ပါ၊ ကျော်ပါ၊ ဒါမှမဟုတ် တကယ် ထူးခြားချင်ရင် Super Like ပို့ပါ။',
+    'web.home.f2.title': 'Match လုပ်ရန်',
+    'web.home.f2.body':
+      'နှစ်ယောက်စလုံး အပြန်အလှန် ကြိုက်ကြရင် match ဖြစ်ပါပြီ။ ခန့်မှန်းစရာ မလိုပါ — ဘယ်သူမှ သင့်ကို စာမပို့နိုင်ခင် စိတ်ဝင်စားမှုက အမြဲ အပြန်အလှန် ဖြစ်ရပါမယ်။',
+    'web.home.f3.title': 'Chat ပြောရန်',
+    'web.home.f3.body': 'Match တွေနဲ့ တစ်ဦးချင်း စကားပြောခန်း စတင်ပြီး ကိုယ့်အရှိန်နဲ့ကိုယ် အချင်းချင်း သိလာအောင် လုပ်ပါ။',
+    'web.home.howTitle': 'အသုံးပြုပုံ',
+    'web.home.step1.title': 'Profile ဖန်တီးပါ',
+    'web.home.step1.body':
+      'Email နဲ့ ဒါမှမဟုတ် Telegram ကနေ မှတ်ပုံတင်ပါ၊ အသက် ၁၈ နှစ်ပြည့်ကြောင်း အတည်ပြုပါ၊ ပြီးရင် ဓာတ်ပုံ၊ ကိုယ့်အကြောင်း အတိုချုံး၊ မြို့နဲ့ စိတ်ဝင်စားမှုတွေ ထည့်ပါ။',
+    'web.home.step2.title': 'ရှာဖွေပြီး Like လုပ်ပါ',
+    'web.home.step2.body':
+      'Discover မှာ profile တွေကို swipe လုပ်ကြည့်ပါ။ Profile ပြည့်စုံရင် ပိုပေါ်လာပြီး match ပိုရပါမယ်။',
+    'web.home.step3.title': 'Match ဖြစ်ပြီး Chat ပြောပါ',
+    'web.home.step3.body': 'Like က အပြန်အလှန် ဖြစ်ရင် ချက်ချင်း match ဖြစ်ပြီး chat စပြောနိုင်ပါပြီ။',
+    'web.home.safetyTitle': 'လုံခြုံရေးကို ဦးစားပေး တည်ဆောက်ထားပါတယ်',
+    'web.home.safetyBody':
+      'ဘယ်သူ့ကိုမဆို ခလုတ်နှစ်ချက်နှိပ်ရုံနဲ့ တိုင်ကြား သို့မဟုတ် block လုပ်နိုင်ပါတယ်။ သင့် ဆက်သွယ်ရန် အချက်အလက်တွေကို မျှဝေဖို့ ကိုယ်တိုင် မဆုံးဖြတ်မချင်း သီးသန့်ထားနိုင်ပြီး match ဖြစ်တဲ့သူတွေဆီကသာ စာရပါမယ်။',
+    'web.home.safetyCta': 'လုံခြုံရေး လမ်းညွှန် ဖတ်ရန်',
+    'web.home.betaTitle': 'Beta ကာလအတွင်း အခမဲ့',
+    'web.home.betaBody':
+      'LOVEVERSE က အခမဲ့ public beta အဆင့်မှာ ရှိပါတယ်။ Discover၊ matching၊ chat နဲ့ Premium feature တွေက အခု လူတိုင်းအတွက် အခမဲ့ပါ — ငွေကောက်ခံခြင်း မရှိသေးပါ။',
+    'web.home.finalTitle': 'သင့်လူက swipe တစ်ချက်အကွာမှာ ရှိနိုင်ပါတယ်။',
+    'web.home.finalBody':
+      'ဒီနေ့ပဲ website မှာဖြစ်စေ Telegram မှာဖြစ်စေ LOVEVERSE ကို ပူးပေါင်းလိုက်ပါ။ Profile ဖန်တီးဖို့ တစ်မိနစ်ပဲ ကြာပါတယ်။',
+    'web.about.metaTitle': 'LOVEVERSE အကြောင်း',
+    'web.about.metaDescription':
+      'LOVEVERSE ဆိုတာ ဘာလဲ၊ ဘယ်သူတွေအတွက်လဲ၊ မြန်မာကို ဦးစားပေးတဲ့ အရွယ်ရောက်သူများအတွက် dating နှင့် social app ရဲ့ တန်ဖိုးထားမှုများ (၁၈+)။',
+    'web.about.title': 'LOVEVERSE အကြောင်း',
+    'web.about.body1':
+      'LOVEVERSE က မြန်မာနိုင်ငံအတွက် အရင်ဆုံး ဖန်တီးထားတဲ့ dating နှင့် social app ဖြစ်ပြီး မြန်မာလိုရော English လိုပါ အပြည့်အဝ ရပါတယ်။ လူအသစ်တွေနဲ့ တွေ့ဆုံတာက နွေးထွေး၊ လေးစားမှုရှိပြီး လုံခြုံရမယ်လို့ ကျွန်ုပ်တို့ ယုံကြည်ပါတယ် — အလေးအနက် ဆက်ဆံရေး ရှာနေတာဖြစ်စေ၊ သူငယ်ချင်းအသစ်တွေ ရှာနေတာဖြစ်စေ၊ ကောင်းမွန်တဲ့ စကားပြောဆိုမှု ရှာနေတာဖြစ်စေ ဖြစ်ပါတယ်။',
+    'web.about.body2':
+      'LOVEVERSE ကို ဒီ website မှာရော Telegram Mini App အဖြစ်ပါ သုံးနိုင်ပြီး နှစ်ခုစလုံးအတွက် အကောင့်တစ်ခုတည်းပဲ လိုပါတယ်။ App က လက်ရှိ အခမဲ့ public beta အဆင့်မှာ ရှိပြီး အစောပိုင်း အသင်းဝင်တွေရဲ့ အကြံပြုချက်တွေက နောက်ထပ် တည်ဆောက်မယ့်အရာတွေကို ပုံဖော်ပေးပါတယ်။',
+    'web.about.valuesTitle': 'ကျွန်ုပ်တို့ တန်ဖိုးထားသောအရာများ',
+    'web.about.v1.title': 'လေးစားမှုကို ဦးစားပေးပါတယ်',
+    'web.about.v1.body':
+      'အပြန်အလှန် matching ကြောင့် နှစ်ယောက်စလုံး အချင်းချင်း မရွေးချယ်မချင်း ဘယ်သူမှ သင့်ကို စာမပို့နိုင်ပါ။ နှောင့်ယှက်မှု၊ လိမ်လည်မှုနဲ့ profile အတုတွေကို ချက်ချင်း တိုင်ကြား၊ block လုပ်နိုင်ပါတယ်။',
+    'web.about.v2.title': 'မြန်မာအတွက် ဖန်တီးထားပါတယ်',
+    'web.about.v2.body':
+      'နေရာတိုင်းမှာ မြန်မာဘာသာ၊ ဒေသတွင်း မြို့တွေနဲ့ စိတ်ဝင်စားမှုတွေ၊ ပြီးတော့ ဒီက လူတွေ တကယ်သုံးတဲ့ ဖုန်းတွေမှာ ကောင်းကောင်း အလုပ်လုပ်တဲ့ ဒီဇိုင်း ဖြစ်ပါတယ်။',
+    'web.about.v3.title': 'ရိုးသားပြီး ပွင့်လင်းပါတယ်',
+    'web.about.v3.body':
+      'Profile အတု မရှိပါ၊ လုပ်ကြံထားတဲ့ ကိန်းဂဏန်း မရှိပါ၊ beta ကာလအတွင်း ငွေကောက်ခံခြင်း မရှိပါ။ မြင်ရတာက app က ဒီနေ့ တကယ် ပေးနိုင်တာပဲ ဖြစ်ပါတယ်။',
+    'web.features.metaTitle': 'Feature များ — Discover၊ Match၊ Chat',
+    'web.features.metaDescription':
+      'LOVEVERSE feature များကို လေ့လာပါ — profile ရှာဖွေခြင်း၊ အပြန်အလှန် matching၊ တစ်ဦးချင်း chat၊ ပြည့်စုံတဲ့ profile နဲ့ Premium — beta ကာလအတွင်း အခမဲ့၊ ၁၈+ သာ။',
+    'web.features.title': 'Feature များ',
+    'web.features.intro':
+      'အရွယ်ရောက်သူတွေ တွေ့ဆုံ၊ match လုပ်၊ စကားပြောနိုင်ဖို့ ကူညီပေးတဲ့ ရိုးရှင်းပြီး အာရုံစိုက်ထားတဲ့ feature တွေ — ရှုပ်ထွေးမှုတွေ မပါပါ။',
+    'web.features.discover.title': 'ရှာဖွေရန် (Discover)',
+    'web.features.discover.body':
+      'ဓာတ်ပုံ၊ ကိုယ့်အကြောင်း၊ မြို့နဲ့ စိတ်ဝင်စားမှုတွေ ပါတဲ့ profile တွေကို swipe လုပ်ကြည့်ပါ။ မျက်စိကျတဲ့သူတွေကို like လုပ်ပါ၊ ကျန်တဲ့သူတွေကို ကျော်ပါ၊ တစ်ယောက်ယောက် တကယ် ထူးခြားရင် Super Like သုံးပါ။',
+    'web.features.match.title': 'အပြန်အလှန် matching',
+    'web.features.match.body':
+      'နှစ်ယောက်စလုံး အပြန်အလှန် ကြိုက်မှသာ match ဖြစ်ပါတယ်။ Match တွေကို တစ်နေရာတည်းမှာ စုထားပေးလို့ ဆက်သွယ်မှုတစ်ခုကို ဘယ်တော့မှ မပျောက်ဆုံးနိုင်ပါ။',
+    'web.features.chat.title': 'တစ်ဦးချင်း chat',
+    'web.features.chat.body':
+      'Match တွေနဲ့ သီးသန့် chat ပြောပါ။ စကားပြောဆိုမှုတွေက နှစ်ယောက်ကြားမှာပဲ ရှိပြီး chat ထဲကနေပဲ တိုင်ကြား၊ block လုပ်နိုင်ပါတယ်။',
+    'web.features.profile.title': 'သင်နဲ့ တူတဲ့ profile',
+    'web.features.profile.body':
+      'ဓာတ်ပုံတွေ၊ ရိုးသားတဲ့ ကိုယ့်အကြောင်း အတိုချုံး၊ မြို့နဲ့ စိတ်ဝင်စားမှုတွေ ထည့်ပါ။ Profile ပြည့်စုံရင် Discover မှာ ပေါ်လာပြီး သင့်တော်တဲ့သူတွေ သင့်ကို ရှာတွေ့နိုင်အောင် ကူညီပေးပါတယ်။',
+    'web.features.premium.title': 'Premium — beta မှာ အခမဲ့',
+    'web.features.premium.body':
+      'Premium နဲ့ VIP အပိုဆောင်းတွေ — like အကန့်အသတ်မရှိနဲ့ သင့်ကို ကြိုက်တဲ့သူကို မြင်ရတာမျိုးတွေ — က public beta ကာလအတွင်း လူတိုင်းအတွက် အခမဲ့ပါ။ ငွေကောက်ခံခြင်း မရှိသေးပါ။',
+    'web.safety.metaTitle': 'လုံခြုံရေးနှင့် ကိုယ်ရေးကိုယ်တာ',
+    'web.safety.metaDescription':
+      'LOVEVERSE က အရွယ်ရောက်သူတွေကို ဘယ်လို လုံခြုံအောင် ထားလဲ — အပြန်အလှန် matching၊ တိုင်ကြားခြင်းနှင့် block ကိရိယာများ၊ ကိုယ်ရေးကိုယ်တာ ထိန်းချုပ်မှုများနှင့် အွန်လိုင်းမှာ လူတွေနဲ့ တွေ့ဖို့ လက်တွေ့ကျတဲ့ အကြံပြုချက်များ။ ၁၈+ သာ။',
+    'web.safety.title': 'လုံခြုံရေးနှင့် ကိုယ်ရေးကိုယ်တာ',
+    'web.safety.intro':
+      'လူအသစ်တွေနဲ့ တွေ့ဆုံတာက စိတ်လှုပ်ရှားစရာ ဖြစ်ရပါမယ်၊ အန္တရာယ်ရှိစရာ မဖြစ်ရပါ။ LOVEVERSE က သင့်ကို ဘယ်လို ကာကွယ်ပေးလဲနဲ့ လုံခြုံအောင် သင် ဘာလုပ်နိုင်လဲဆိုတာ ဒီမှာ ဖော်ပြထားပါတယ်။',
+    'web.safety.s1.title': 'ဘယ်သူ သင့်ဆီ ဆက်သွယ်နိုင်လဲဆိုတာ သင် ထိန်းချုပ်ပါတယ်',
+    'web.safety.s1.body':
+      'Match ဖြစ်တဲ့သူတွေသာ သင့်ကို စာပို့နိုင်ပါတယ်။ တစ်ယောက်ယောက်က သင့်ကို မသက်မသာ ဖြစ်စေရင် block လုပ်လိုက်ပါ၊ သူက သင့် profile ကို မမြင်ရတော့ပါ၊ ဆက်သွယ်လို့လည်း မရတော့ပါ။',
+    'web.safety.s2.title': 'မှားနေတယ်လို့ ခံစားရတာ မှန်သမျှ တိုင်ကြားပါ',
+    'web.safety.s2.body':
+      'Profile တိုင်းနဲ့ chat တိုင်းမှာ spam၊ လိမ်လည်မှု၊ နှောင့်ယှက်မှု၊ profile အတုနဲ့ မသင့်တော်တဲ့ အကြောင်းအရာတွေအတွက် တိုင်ကြားရန် ရွေးချယ်စရာ ရှိပါတယ်။ တိုင်ကြားချက်တွေက အသိုင်းအဝိုင်းကို သန့်ရှင်းအောင် ထိန်းဖို့ ကူညီပေးပါတယ်။',
+    'web.safety.s3.title': 'ကိုယ်ရေးကိုယ်တာ အချက်အလက်တွေကို သီးသန့်ထားပါ',
+    'web.safety.s3.body':
+      'Password၊ ဘဏ် အချက်အလက်၊ တစ်ကြိမ်သုံး ကုဒ်တွေ ဒါမှမဟုတ် အိမ်လိပ်စာ အတိအကျကို အွန်လိုင်းမှာ တွေ့တဲ့သူနဲ့ ဘယ်တော့မှ မမျှဝေပါနဲ့။ LOVEVERSE က beta ကာလအတွင်း သင့် password သို့မဟုတ် ငွေပေးချေမှုကို ဘယ်တော့မှ မတောင်းပါ။',
+    'web.safety.s4.title': 'လူကိုယ်တိုင် တွေ့ဆုံခြင်း',
+    'web.safety.s4.body':
+      'တွေ့ဖို့ ဆုံးဖြတ်ရင် လူအများရှိတဲ့ နေရာကို ရွေးပါ၊ ဘယ်သွားမလဲဆိုတာ သူငယ်ချင်းတစ်ယောက်ကို ပြောပြပါ၊ ကိုယ့် သယ်ယူပို့ဆောင်ရေးကို ကိုယ်တိုင် စီစဉ်ပါ၊ ပြီးတော့ ကိုယ့် ခံစားချက်ကို ယုံကြည်ပါ — မသက်မသာ ဖြစ်ရင် ထွက်သွားပါ။',
+    'web.safety.ageTitle': 'အရွယ်ရောက်သူများသာ (၁၈+)',
+    'web.safety.ageBody':
+      'LOVEVERSE က အသက် ၁၈ နှစ်ပြည့်သူများအတွက်သာ ဖြစ်ပါတယ်။ မှတ်ပုံတင်ချိန်မှာ မွေးသက္ကရာဇ် လိုအပ်ပြီး အသက်မပြည့်တဲ့ အကောင့်တွေကို ဖယ်ရှားပါတယ်။',
+    'web.safety.note':
+      'မလုံခြုံဘူးလို့ ခံစားရရင် ဒါမှမဟုတ် ကျွန်ုပ်တို့ စည်းမျဉ်းတွေကို ချိုးဖောက်တာ မြင်ရရင် app ထဲမှာ တိုင်ကြားပါ၊ ဒါမှမဟုတ် အကြံပြုချက် စာမျက်နှာ သို့မဟုတ် Telegram bot ကနေ ဆက်သွယ်ပါ။',
+    'web.faq.metaTitle': 'မေးလေ့ရှိသော မေးခွန်းများ',
+    'web.faq.metaDescription':
+      'LOVEVERSE အကြောင်း အဖြေများ — ဘယ်သူ ပူးပေါင်းနိုင်လဲ၊ matching ဘယ်လို အလုပ်လုပ်လဲ၊ Telegram Mini App၊ အခမဲ့ beta ကာလအတွင်း စျေးနှုန်း၊ လုံခြုံရေးနှင့် အကောင့် အကူအညီ။',
+    'web.faq.title': 'မေးလေ့ရှိသော မေးခွန်းများ',
+    'web.faq.q1': 'LOVEVERSE ကို ဘယ်သူ သုံးနိုင်လဲ?',
+    'web.faq.a1':
+      'အသက် ၁၈ နှစ်ပြည့်တဲ့ အရွယ်ရောက်သူတွေ ဖြစ်ပါတယ်။ Website မှာဖြစ်စေ Telegram မှာဖြစ်စေ အကောင့်ဖွင့်ချိန်မှာ မွေးသက္ကရာဇ်ကို အတည်ပြုရပါတယ်။',
+    'web.faq.q2': 'LOVEVERSE က အခမဲ့လား?',
+    'web.faq.a2':
+      'ဟုတ်ပါတယ်။ LOVEVERSE က အခမဲ့ public beta အဆင့်မှာ ရှိပြီး Premium အပိုဆောင်းတွေ အပါအဝင် feature အားလုံး အခု အခမဲ့ပါ။ ငွေကောက်ခံခြင်း မရှိသေးပါ၊ အဲဒါ ပြောင်းလဲမယ်ဆိုရင် ရှင်းရှင်းလင်းလင်း ကြေညာပါမယ်။',
+    'web.faq.q3': 'Matching က ဘယ်လို အလုပ်လုပ်လဲ?',
+    'web.faq.a3':
+      'Discover မှာ profile တွေကို like လုပ်ပါ သို့မဟုတ် ကျော်ပါ။ သင် like လုပ်တဲ့သူက သင့်ကို ပြန် like လုပ်ရင် match ဖြစ်ပြီး တစ်ဦးချင်း chat စပြောနိုင်ပါတယ်။',
+    'web.faq.q4': 'LOVEVERSE သုံးဖို့ Telegram လိုလား?',
+    'web.faq.a4':
+      'မလိုပါ။ ဒီ website မှာ email နဲ့ မှတ်ပုံတင်နိုင်ပါတယ်။ Telegram ကို ပိုကြိုက်ရင် ကျွန်ုပ်တို့ bot ကို ဖွင့်ပြီး Mini App ကို သုံးပါ — အကောင့်အတူတူ၊ လူတွေလည်း အတူတူပဲ ဖြစ်ပါတယ်။',
+    'web.faq.q5': 'ဘယ်ဘာသာစကားတွေ ရလဲ?',
+    'web.faq.a5':
+      'မြန်မာလိုရော English လိုပါ ရပါတယ် — website၊ Mini App နဲ့ bot အားလုံးမှာ ဖြစ်ပါတယ်။ ဘာသာစကားကို အချိန်မရွေး ပြောင်းနိုင်ပါတယ်။',
+    'web.faq.q6': 'တစ်ယောက်ယောက်ကို ဘယ်လို တိုင်ကြား၊ block လုပ်ရလဲ?',
+    'web.faq.a6':
+      'သူ့ profile သို့မဟုတ် chat ထဲက menu ကို ဖွင့်ပြီး တိုင်ကြားရန် သို့မဟုတ် Block ကို ရွေးပါ။ Block လုပ်ခံရတဲ့သူတွေက သင့်ကို မမြင်ရတော့ပါ၊ စာလည်း ပို့လို့မရတော့ပါ။',
+    'web.contact.metaTitle': 'ဆက်သွယ်ရန်နှင့် အကြံပြုချက်',
+    'web.contact.metaDescription':
+      'LOVEVERSE ကို သင့် အကြံပြုချက်၊ bug တိုင်ကြားချက်နဲ့ feature အကြံဉာဏ်တွေ ပို့ပါ၊ ဒါမှမဟုတ် Telegram bot ကနေ ဆက်သွယ်ပါ။',
+    'web.contact.title': 'ဆက်သွယ်ရန်နှင့် အကြံပြုချက်',
+    'web.contact.intro':
+      'ဘာက အဆင်ပြေလဲ၊ ဘာက မပြေလဲ၊ နောက်ထပ် ဘာကို မြင်ချင်လဲဆိုတာ ပြောပြပါ။ Beta အကြံပြုချက်တွေက LOVEVERSE ကို တိုက်ရိုက် ပုံဖော်ပေးပါတယ်။',
+    'web.contact.loginPrompt':
+      'Website ကနေ အကြံပြုချက် ပို့ဖို့ ကျေးဇူးပြု၍ အကောင့်ဝင်ပေးပါ၊ ဒါမှ သင့် တိုင်ကြားချက်ကို နောက်ဆက်တွဲ လုပ်နိုင်ပါမယ်။ Telegram bot ကနေလည်း အချိန်မရွေး ဆက်သွယ်နိုင်ပါတယ်။',
+    'web.contact.category': 'အမျိုးအစား',
+    'web.contact.cat.general': 'အထွေထွေ အကြံပြုချက်',
+    'web.contact.cat.bug': 'Bug တိုင်ကြားရန်',
+    'web.contact.cat.feature': 'Feature အသစ် တောင်းဆိုရန်',
+    'web.contact.cat.other': 'အခြား',
+    'web.contact.rating': 'သင့် အဆင့်သတ်မှတ်ချက် (မထည့်လည်းရသည်)',
+    'web.contact.ratingNone': 'အဆင့်သတ်မှတ်ချက် မပေးပါ',
+    'web.contact.message': 'သင့်စာ',
+    'web.contact.messagePh': 'ဘာဖြစ်ခဲ့လဲ? ဘာကို မြင်ချင်လဲ?',
+    'web.contact.submit': 'အကြံပြုချက် ပို့ရန်',
+    'web.contact.sending': 'ပို့နေပါတယ်…',
+    'web.contact.success':
+      'ကျေးဇူးတင်ပါတယ်! သင့် အကြံပြုချက် ပို့ပြီးပါပြီ၊ LOVEVERSE ကို လူတိုင်းအတွက် ပိုကောင်းအောင် ကူညီပေးပါတယ်။',
+    'web.contact.sendAnother': 'နောက်ထပ် အကြံပြုချက် ပို့ရန်',
+    'web.contact.required': 'အရင်ဆုံး စာတစ်ခု ရေးပေးပါ။',
+    'web.contact.tooLong': 'စာကို စာလုံး ၁,၀၀၀ သို့မဟုတ် အဲဒီထက် နည်းအောင် ထားပေးပါ။',
+    'web.contact.rateLimited': 'အကြံပြုချက် ကန့်သတ်ချက် (တစ်နေ့ ၅ ခု) ကို ရောက်သွားပါပြီ။ မနက်ဖြန် ပြန်ကြိုးစားပေးပါ။',
+    'web.contact.antiSpam': 'Spam ကာကွယ်ဖို့ အကြံပြုချက်ကို အကောင့်တစ်ခုလျှင် တစ်နေ့ ၅ စောင်အထိသာ ကန့်သတ်ထားပါတယ်။',
+    'web.auth.email': 'Email',
+    'web.auth.emailPh': 'you@example.com',
+    'web.auth.password': 'Password',
+    'web.auth.passwordPh': 'သင့် password',
+    'web.auth.displayName': 'ပြသမည့်နာမည် (မထည့်လည်းရသည်)',
+    'web.auth.displayNamePh': 'ဥပမာ — သီရိ',
+    'web.auth.dob': 'မွေးသက္ကရာဇ်',
+    'web.auth.dobHint': 'LOVEVERSE ကို ပူးပေါင်းဖို့ အသက် ၁၈ နှစ်ပြည့်ရပါမယ်။',
+    'web.auth.passwordHint': 'အနည်းဆုံး စာလုံး ၈ လုံး။',
+    'web.auth.submitting': 'ခဏစောင့်ပေးပါ…',
+    'web.auth.loggedInTitle': 'အကောင့်ဝင်ထားပါတယ်',
+    'web.auth.loggedInBody':
+      'သင့် အကောင့် အဆင်သင့်ဖြစ်ပါပြီ။ လူတွေ ရှာဖွေ၊ match လုပ်၊ chat ပြောဖို့ Mini App ကို ဖွင့်ပါ။',
+    'web.auth.error.invalidCredentials': 'Email သို့မဟုတ် password မှားနေပါတယ်။ စစ်ဆေးပြီး ပြန်ကြိုးစားပေးပါ။',
+    'web.auth.error.emailTaken': 'ဒီ email က မှတ်ပုံတင်ပြီးသား ဖြစ်နေပါတယ်။ အကောင့်ဝင်ကြည့်ပါ။',
+    'web.auth.error.underage': 'LOVEVERSE ကို သုံးဖို့ အသက် ၁၈ နှစ်ပြည့်ရပါမယ်။',
+    'web.auth.error.tooMany': 'ကြိုးစားမှု များလွန်းပါတယ်။ တစ်မိနစ်လောက် စောင့်ပြီး ပြန်ကြိုးစားပေးပါ။',
+    'web.auth.error.network': 'Server နဲ့ ချိတ်မရပါ။ Connection စစ်ပြီး ပြန်ကြိုးစားပေးပါ။',
+    'web.auth.error.generic': 'တစ်ခုခု မှားသွားပါတယ်။ ပြန်ကြိုးစားပေးပါ။',
+    'web.auth.validation.email': 'မှန်ကန်တဲ့ email လိပ်စာ ထည့်ပေးပါ။',
+    'web.auth.validation.password': 'Password ထည့်ပေးပါ။',
+    'web.auth.validation.passwordShort': 'Password က အနည်းဆုံး စာလုံး ၈ လုံး ရှိရပါမယ်။',
+    'web.auth.validation.dob': 'မွေးသက္ကရာဇ် ထည့်ပေးပါ။',
+    'web.auth.validation.displayName': 'ပြသမည့်နာမည်က စာလုံး ၈၀ သို့မဟုတ် အဲဒီထက် နည်းရပါမယ်။',
+    'web.login.metaTitle': 'LOVEVERSE သို့ အကောင့်ဝင်ရန်',
+    'web.login.metaDescription':
+      'Email နဲ့ password နဲ့ LOVEVERSE အကောင့်သို့ ဝင်ပါ။ အကောင့်အတူတူက website မှာရော Telegram Mini App မှာပါ အလုပ်လုပ်ပါတယ်။ ၁၈+ သာ။',
+    'web.login.title': 'ပြန်လည် ကြိုဆိုပါတယ်',
+    'web.login.subtitle': 'မှတ်ပုံတင်ခဲ့တဲ့ email နဲ့ password နဲ့ အကောင့်ဝင်ပါ။',
+    'web.login.submit': 'အကောင့်ဝင်ရန်',
+    'web.login.noAccount': 'LOVEVERSE ကို အသစ်လား?',
+    'web.login.registerLink': 'အကောင့်ဖွင့်ပါ',
+    'web.register.metaTitle': 'LOVEVERSE အကောင့် ဖန်တီးရန်',
+    'web.register.metaDescription':
+      'Email နဲ့ password နဲ့ အခမဲ့ LOVEVERSE အကောင့် ဖန်တီးပါ၊ အသက် ၁၈ နှစ်ပြည့်ကြောင်း အတည်ပြုပါ၊ ပြီးရင် လူတွေ စတင် ရှာဖွေပါ။ အခမဲ့ beta။',
+    'web.register.title': 'အကောင့် ဖန်တီးပါ',
+    'web.register.subtitle': 'Beta ကာလအတွင်း အခမဲ့။ စတင်ဖို့ တစ်မိနစ်ပဲ ကြာပါတယ်။',
+    'web.register.submit': 'အကောင့်ဖွင့်ရန်',
+    'web.register.haveAccount': 'အကောင့် ရှိပြီးသားလား?',
+    'web.register.loginLink': 'အကောင့်ဝင်ပါ',
   },
 };
 export function t(locale: Locale, key: string): string {

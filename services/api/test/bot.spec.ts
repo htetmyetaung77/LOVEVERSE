@@ -3,6 +3,7 @@ import type { Update, BotFullInfo } from 'grammy/types';
 import { createBot, type BotDeps } from '../src/bot/bot.commands';
 import { BotController } from '../src/bot/bot.controller';
 import { BotService } from '../src/bot/bot.service';
+import { normalizeBotUrls } from '../src/bot/bot-urls';
 
 // Fake test token only — live bot credentials are never used in tests.
 const FAKE_TOKEN = '123456:TEST-FAKE-TOKEN-NOT-REAL';
@@ -27,13 +28,12 @@ interface Sent {
   payload: Record<string, unknown>;
 }
 
-function makeBot(findProfile: BotDeps['findProfile'] = async () => null) {
+function makeBot(
+  findProfile: BotDeps['findProfile'] = async () => null,
+  webAppUrl = 'https://example.com/app',
+) {
   const sent: Sent[] = [];
-  const bot = createBot(
-    FAKE_TOKEN,
-    { findProfile, webAppUrl: 'https://example.com/app' },
-    { botInfo: BOT_INFO },
-  );
+  const bot = createBot(FAKE_TOKEN, { findProfile, webAppUrl }, { botInfo: BOT_INFO });
   bot.api.config.use(async (_prev, method, payload) => {
     sent.push({ method, payload: payload as Record<string, unknown> });
     return { ok: true, result: {} } as never;
@@ -64,6 +64,13 @@ describe('Bot commands (mocked Telegram API)', () => {
     expect(sent[0].method).toBe('sendMessage');
     expect(String(sent[0].payload.text)).toContain('LOVEVERSE');
     expect(JSON.stringify(sent[0].payload.reply_markup)).toContain('web_app');
+    expect(JSON.stringify(sent[0].payload.reply_markup)).toContain('https://example.com/app');
+  });
+
+  it('web_app button points at /app when WEBAPP_URL is the bare origin', async () => {
+    const { bot, sent } = makeBot(async () => null, 'https://example.com');
+    await bot.handleUpdate(commandUpdate('start'));
+    expect(JSON.stringify(sent[0].payload.reply_markup)).toContain('https://example.com/app');
   });
 
   it('/help replies in Myanmar for my language_code', async () => {
@@ -166,5 +173,54 @@ describe('Webhook secret validation', () => {
     await expect(ctrl.webhook(undefined, update)).rejects.toMatchObject({ status: 401 });
     await expect(ctrl.webhook('s3cret-test', update)).resolves.toEqual({ ok: true });
     expect(handleUpdate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('normalizeBotUrls (WEBAPP_URL layout)', () => {
+  // Website at /, Mini App at /app, webhook at /telegram/webhook —
+  // identical results whether WEBAPP_URL is the origin or origin/app.
+  it.each([
+    'https://example.com',
+    'https://example.com/',
+    'https://example.com/app',
+    'https://example.com/app/',
+  ])('normalizes %s', (webAppUrl) => {
+    expect(normalizeBotUrls(webAppUrl)).toEqual({
+      baseUrl: 'https://example.com',
+      miniAppUrl: 'https://example.com/app',
+      webhookUrl: 'https://example.com/telegram/webhook',
+    });
+  });
+
+  it('returns undefined when unset or blank', () => {
+    expect(normalizeBotUrls(undefined)).toBeUndefined();
+    expect(normalizeBotUrls(null)).toBeUndefined();
+    expect(normalizeBotUrls('  ')).toBeUndefined();
+  });
+
+  it('configureWebhook: webhook at origin, menu button at /app (WEBAPP_URL=origin/app)', async () => {
+    const config = (env: Record<string, string>) =>
+      ({ get: (k: string) => env[k] }) as unknown as ConfigService;
+    const svc = new BotService(
+      config({
+        BOT_TOKEN: FAKE_TOKEN,
+        BOT_MODE: 'webhook',
+        WEBAPP_URL: 'https://example.com/app/',
+        TELEGRAM_WEBHOOK_SECRET: 'test-secret_1',
+      }),
+      {} as never,
+    );
+    const sent: Sent[] = [];
+    svc.getBot()!.api.config.use(async (_prev, method, payload) => {
+      sent.push({ method, payload: payload as Record<string, unknown> });
+      return { ok: true, result: {} } as never;
+    });
+    await svc.configureWebhook();
+    const webhook = sent.find((s) => s.method === 'setWebhook');
+    const menu = sent.find((s) => s.method === 'setChatMenuButton');
+    expect(webhook?.payload.url).toBe('https://example.com/telegram/webhook');
+    expect(JSON.stringify(menu?.payload)).toContain('https://example.com/app');
+    expect(JSON.stringify(menu?.payload)).not.toContain('/app/app');
+    await svc.onModuleDestroy();
   });
 });

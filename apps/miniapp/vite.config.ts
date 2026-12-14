@@ -5,6 +5,9 @@ import { defineConfig } from 'vitest/config';
 // Workspace packages ship CommonJS for the API; bundle their TS source
 // directly in the Mini App for proper ESM named exports + tree-shaking.
 export default defineConfig({
+  // Served by the API under /app on the single Render service (the
+  // website owns /). API calls stay same-origin root paths (/auth/...).
+  base: '/app/',
   plugins: [react()],
   resolve: {
     alias: {

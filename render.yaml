@@ -16,7 +16,10 @@ services:
         value: https://registry.npmmirror.com/-/binary/prisma
       # Secrets / account-specific values: entered in Render dashboard only,
       # never in chat or git. WEBAPP_URL = https://<service>.onrender.com
-      # (set after first deploy reveals the URL, then redeploy).
+      # (service origin: website at /, Mini App served at /app and bot
+      # webhook at /telegram/webhook automatically; set after first deploy
+      # reveals the URL, then redeploy). No env change needed for the
+      # website/Mini App split.
       - key: DATABASE_URL
         sync: false
       - key: JWT_SECRET

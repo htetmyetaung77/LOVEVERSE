@@ -5,6 +5,7 @@ import type { Update } from 'grammy/types';
 import { findReferralCode } from '../growth/referral-code';
 import { PrismaService } from '../prisma/prisma.service';
 import { createBot } from './bot.commands';
+import { normalizeBotUrls } from './bot-urls';
 
 export type BotMode = 'off' | 'webhook' | 'polling';
 
@@ -101,19 +102,23 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
     return this.initPromise;
   }
 
-  /** Auto setWebhook + menu button + commands when WEBAPP_URL is https. */
+  /**
+   * Auto setWebhook + menu button + commands when WEBAPP_URL is https.
+   * WEBAPP_URL is the service origin (website at /); the webhook stays at
+   * <origin>/telegram/webhook and the menu button opens the Mini App at
+   * <origin>/app, whether WEBAPP_URL includes the /app suffix or not.
+   */
   async configureWebhook(): Promise<void> {
     const bot = this.getBot();
-    const webAppUrl = this.config.get<string>('WEBAPP_URL');
+    const urls = normalizeBotUrls(this.config.get<string>('WEBAPP_URL'));
     const secret = this.config.get<string>('TELEGRAM_WEBHOOK_SECRET');
-    if (!bot || !webAppUrl?.startsWith('https://') || !secret) {
+    if (!bot || !urls?.baseUrl.startsWith('https://') || !secret) {
       this.logger.log('bot webhook auto-setup skipped (WEBAPP_URL/secret unset)');
       return;
     }
-    const base = webAppUrl.replace(/\/+$/, '');
-    await bot.api.setWebhook(`${base}/telegram/webhook`, { secret_token: secret });
+    await bot.api.setWebhook(urls.webhookUrl, { secret_token: secret });
     await bot.api.setChatMenuButton({
-      menu_button: { type: 'web_app', text: 'LOVEVERSE', web_app: { url: base } },
+      menu_button: { type: 'web_app', text: 'LOVEVERSE', web_app: { url: urls.miniAppUrl } },
     });
     await bot.api.setMyCommands([
       { command: 'start', description: 'Start LOVEVERSE' },

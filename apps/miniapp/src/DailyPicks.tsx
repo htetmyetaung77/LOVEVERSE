@@ -10,6 +10,7 @@ import {
   type DailyPicks as DailyPicksData,
   type PublicUser,
 } from './api';
+import { usePhotoSrc } from './photo';
 
 const hueOf = (seed: string) =>
   [...seed].reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) % 360, 320);
@@ -34,11 +35,13 @@ export function scorePercent(score: number): number {
 }
 
 function PickCard({
+  api,
   locale,
   pick,
   busy,
   onAction,
 }: {
+  api: ApiClient;
   locale: Locale;
   pick: DailyPick;
   busy: boolean;
@@ -47,16 +50,18 @@ function PickCard({
   const tr = (key: string) => t(locale, key);
   const [broken, setBroken] = useState(false);
   const c = pick.candidate;
+  const photoSrc = usePhotoSrc(api, c.photoUrl);
+  useEffect(() => setBroken(false), [c.photoUrl]);
   const name = c.displayName?.trim() || '—';
   const place = [c.city, c.countryCode].filter(Boolean).join(', ');
   const acted = pick.action !== null;
   return (
     <article className={`card pick-card${acted ? ' acted' : ''}`}>
       <div className="pick-photo-wrap">
-        {c.photoUrl && !broken ? (
+        {photoSrc && !broken ? (
           <img
             className="pick-photo"
-            src={c.photoUrl}
+            src={photoSrc}
             alt={name}
             draggable={false}
             onError={() => setBroken(true)}
@@ -327,6 +332,7 @@ export function DailyPicksView({
           {picks.map((pick) => (
             <PickCard
               key={pick.id}
+              api={api}
               locale={locale}
               pick={pick}
               busy={busyId === pick.id}

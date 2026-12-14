@@ -207,7 +207,13 @@ export class BotFlowService {
     const card = profiles[0];
     if (!card) return null;
     const raw = await this.prisma.profile.findUnique({ where: { userId: card.id } });
-    const photo = raw?.photoUrl ?? raw?.photos?.[0] ?? null;
+    // Uploaded photos (/profile/photos/<key>) are auth-served and
+    // unusable by Telegram; prefer a tg: file_id, then an https URL.
+    const entries = [raw?.photoUrl, ...(raw?.photos ?? [])].filter((p): p is string => Boolean(p));
+    const photo =
+      entries.find((p) => p.startsWith('tg:')) ??
+      entries.find((p) => /^https?:\/\//.test(p)) ??
+      null;
     return { ...card, photo };
   }
 

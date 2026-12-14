@@ -42,6 +42,13 @@ export class UpdateProfileDto {
   photos?: string[];
 }
 
+export class UploadProfilePhotoDto {
+  // Base64 image (JPEG/PNG/WebP, max 5 MB decoded). Size/magic-byte
+  // validation lives in profile-photo.ts; the 8 MB JSON body limit
+  // in main.ts bounds the raw payload.
+  @IsString() @Length(1, 8_000_000) imageBase64!: string;
+}
+
 export class CreateSwipeDto {
   @IsUUID() targetId!: string;
   @IsEnum(SwipeAction) action!: SwipeAction;

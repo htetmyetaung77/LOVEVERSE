@@ -36,6 +36,13 @@ import {
   normalizeDailyPicks,
   normalizeDailyPicksStats,
   splitCountdown,
+  MAX_PROFILE_PHOTO_BYTES,
+  PROFILE_PHOTO_ACCEPT,
+  bytesToBase64,
+  fileToBase64,
+  isDirectPhotoSrc,
+  isProtectedPhotoPath,
+  validateProfilePhotoFile,
 } from '../src/api';
 import { countdownLabel, scorePercent } from '../src/DailyPicks';
 import {
@@ -748,8 +755,6 @@ describe('Beta launch prep (settings, health, export, delete, gating errors)', (
       'app.discover.completeProfileBody',
       'app.discover.broadenTitle',
       'app.discover.broadenBody',
-      'app.profile.dataTitle',
-      'app.profile.exportData',
       'app.profile.dangerTitle',
       'app.profile.deleteAccount',
       'app.profile.deleteTitle',
@@ -1407,5 +1412,198 @@ describe('Maintenance mode (status, error, settings round-trip)', () => {
       expect(t('my', key).trim(), key).not.toBe('');
       expect(t('my', key), key).not.toBe(t('en', key));
     }
+  });
+});
+
+describe('Profile photo upload + authenticated display', () => {
+  it('validates type and the 5 MB limit', () => {
+    expect(PROFILE_PHOTO_ACCEPT).toBe('image/jpeg,image/png,image/webp');
+    for (const type of ['image/jpeg', 'image/png', 'image/webp']) {
+      expect(validateProfilePhotoFile({ type, size: 1024 })).toBeNull();
+    }
+    expect(validateProfilePhotoFile({ type: 'image/gif', size: 1024 })).toBe('type');
+    expect(validateProfilePhotoFile({ type: '', size: 1024 })).toBe('type');
+    expect(validateProfilePhotoFile({ type: 'image/jpeg', size: 0 })).toBe('empty');
+    expect(
+      validateProfilePhotoFile({ type: 'image/jpeg', size: MAX_PROFILE_PHOTO_BYTES }),
+    ).toBeNull();
+    expect(
+      validateProfilePhotoFile({ type: 'image/jpeg', size: MAX_PROFILE_PHOTO_BYTES + 1 }),
+    ).toBe('tooLarge');
+  });
+
+  it('base64-encodes bytes and files (raw base64, no data: prefix)', async () => {
+    expect(bytesToBase64(new Uint8Array([104, 105]))).toBe('aGk=');
+    expect(bytesToBase64(new Uint8Array([]))).toBe('');
+    const blob = new Blob([new Uint8Array([255, 216, 255])], { type: 'image/jpeg' });
+    expect(await fileToBase64(blob)).toBe('/9j/');
+  });
+
+  it('classifies protected paths vs direct srcs', () => {
+    expect(isProtectedPhotoPath('/profile/photos/abc123')).toBe(true);
+    expect(isProtectedPhotoPath('profile/photos/abc123')).toBe(true);
+    expect(isProtectedPhotoPath('https://img.example/a.jpg')).toBe(false);
+    expect(isProtectedPhotoPath(null)).toBe(false);
+    expect(isDirectPhotoSrc('https://img.example/a.jpg')).toBe(true);
+    expect(isDirectPhotoSrc('blob:https://x/1')).toBe(true);
+    expect(isDirectPhotoSrc('/profile/photos/abc123')).toBe(false);
+  });
+
+  function photoApi(handler: (url: string, init: RequestInit) => Response) {
+    const calls: { url: string; method: string; body: unknown; auth?: string }[] = [];
+    const fetchFn = vi.fn(async (url: string, init: RequestInit = {}) => {
+      calls.push({
+        url,
+        method: init.method ?? 'GET',
+        body: init.body ? JSON.parse(init.body as string) : undefined,
+        auth: (init.headers as Record<string, string> | undefined)?.authorization,
+      });
+      if (url.endsWith('/auth/telegram')) {
+        return json(200, {
+          user: { id: 'u1', email: null, role: 'USER', emailVerified: null },
+          tokens: { accessToken: 'acc', refreshToken: 'ref' },
+        });
+      }
+      return handler(url, init);
+    });
+    return {
+      api: new ApiClient('https://api.example', fetchFn as never, fakeStorage()),
+      calls,
+    };
+  }
+
+  it('upload POSTs {imageBase64} to /profile/photo and returns the profile', async () => {
+    const { api, calls } = photoApi(() =>
+      json(200, {
+        displayName: 'Thiri',
+        photoUrl: '/profile/photos/k1',
+        photos: ['/profile/photos/k1'],
+      }),
+    );
+    await api.telegramLogin('init-data');
+    const file = new Blob([new Uint8Array([104, 105])], { type: 'image/png' });
+    const profile = await api.uploadProfilePhoto(file);
+    expect(profile.photoUrl).toBe('/profile/photos/k1');
+    expect(calls[1]).toMatchObject({
+      url: 'https://api.example/profile/photo',
+      method: 'POST',
+      body: { imageBase64: 'aGk=' },
+      auth: 'Bearer acc',
+    });
+  });
+
+  it('upload rejects invalid files before any request', async () => {
+    const { api, calls } = photoApi(() => json(200, {}));
+    await expect(
+      api.uploadProfilePhoto(new Blob(['x'], { type: 'image/gif' })),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      api.uploadProfilePhoto(
+        new Blob([new Uint8Array(MAX_PROFILE_PHOTO_BYTES + 1)], { type: 'image/jpeg' }),
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('remove DELETEs /profile/photo and returns the profile without a photo', async () => {
+    const { api, calls } = photoApi(() =>
+      json(200, { displayName: 'Thiri', photoUrl: null, photos: [] }),
+    );
+    await api.telegramLogin('init-data');
+    const profile = await api.deleteProfilePhoto();
+    expect(profile.photoUrl).toBeNull();
+    expect(calls[1]).toMatchObject({
+      url: 'https://api.example/profile/photo',
+      method: 'DELETE',
+      auth: 'Bearer acc',
+    });
+  });
+
+  it('saving the profile form sends no photoUrl/photos', async () => {
+    const { api, calls } = photoApi(() => json(200, { displayName: 'Thiri' }));
+    await api.updateProfile({ displayName: 'Thiri', city: 'Yangon' });
+    expect(calls[0].body).toEqual({ displayName: 'Thiri', city: 'Yangon' });
+    expect(calls[0].body).not.toHaveProperty('photoUrl');
+    expect(calls[0].body).not.toHaveProperty('photos');
+  });
+
+  it('resolvePhotoSrc passes external URLs through and fetches protected paths with auth, cached', async () => {
+    const createObjectURL = vi.fn(() => 'blob:mock-photo');
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL }));
+    try {
+      let photoCalls = 0;
+      const { api, calls } = photoApi(() => {
+        photoCalls++;
+        return new Response(new Blob(['jpeg-bytes'], { type: 'image/jpeg' }), { status: 200 });
+      });
+      await api.telegramLogin('init-data');
+
+      expect(await api.resolvePhotoSrc('https://img.example/a.jpg')).toBe(
+        'https://img.example/a.jpg',
+      );
+      expect(await api.resolvePhotoSrc(null)).toBeNull();
+      expect(photoCalls).toBe(0);
+
+      expect(await api.resolvePhotoSrc('/profile/photos/k1')).toBe('blob:mock-photo');
+      expect(await api.resolvePhotoSrc('/profile/photos/k1')).toBe('blob:mock-photo');
+      expect(photoCalls).toBe(1);
+      expect(calls[1]).toMatchObject({
+        url: 'https://api.example/profile/photos/k1',
+        method: 'GET',
+        auth: 'Bearer acc',
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('resolvePhotoSrc returns null on failure and retries on the next call', async () => {
+    const createObjectURL = vi.fn(() => 'blob:retry-photo');
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() }));
+    try {
+      let attempts = 0;
+      const { api } = photoApi(() => {
+        attempts++;
+        return attempts === 1
+          ? json(404, { message: 'not found' })
+          : new Response(new Blob(['x'], { type: 'image/jpeg' }), { status: 200 });
+      });
+      await api.telegramLogin('init-data');
+      expect(await api.resolvePhotoSrc('/profile/photos/k2')).toBeNull();
+      expect(await api.resolvePhotoSrc('/profile/photos/k2')).toBe('blob:retry-photo');
+      expect(attempts).toBe(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('photo upload strings exist in Myanmar and English; Photo URL label is gone', () => {
+    const keys = [
+      'app.profile.photo',
+      'app.profile.photoHint',
+      'app.profile.photoNone',
+      'app.profile.photoUpload',
+      'app.profile.photoChange',
+      'app.profile.photoRemove',
+      'app.profile.photoPreview',
+      'app.profile.photoUploading',
+      'app.profile.photoRemoving',
+      'app.profile.photoUploaded',
+      'app.profile.photoRemoved',
+      'app.profile.photoErrorType',
+      'app.profile.photoErrorTooLarge',
+      'app.profile.photoErrorFailed',
+      'app.profile.photoRemoveFailed',
+    ];
+    for (const key of keys) {
+      expect(t('en', key).trim(), key).not.toBe('');
+      expect(t('my', key).trim(), key).not.toBe('');
+      expect(t('my', key), key).not.toBe(t('en', key));
+    }
+    expect(catalogs.en).not.toHaveProperty('app.profile.photoUrl');
+    expect(catalogs.my).not.toHaveProperty('app.profile.photoUrl');
+    expect(catalogs.en).not.toHaveProperty('app.profile.photoUrlPh');
+    expect(catalogs.my).not.toHaveProperty('app.profile.photoUrlPh');
   });
 });

@@ -9,6 +9,7 @@ import {
   type DailyPickAction,
   type DailyPicks as DailyPicksData,
 } from '../lib/auth';
+import { usePhotoSrc } from './photo';
 import { MINI_APP_URL, useSite } from './providers';
 
 function countdownLabel(t: (key: string) => string, totalSeconds: number): string {
@@ -40,16 +41,18 @@ function PickCard({
   const { t } = useSite();
   const [broken, setBroken] = useState(false);
   const c = pick.candidate;
+  const photoSrc = usePhotoSrc(c.photoUrl);
+  useEffect(() => setBroken(false), [c.photoUrl]);
   const name = c.displayName?.trim() || '—';
   const place = [c.city, c.countryCode].filter(Boolean).join(', ');
   const acted = pick.action !== null;
   return (
     <article className={`glass-card pick-card${acted ? ' acted' : ''}`}>
       <div className="pick-photo-wrap">
-        {c.photoUrl && !broken ? (
-          // Static export + arbitrary user photo URLs: plain img, like the Mini App.
+        {photoSrc && !broken ? (
+          // Authenticated blob object URL or external photo: plain img.
           // eslint-disable-next-line @next/next/no-img-element
-          <img className="pick-photo" src={c.photoUrl} alt={name} onError={() => setBroken(true)} />
+          <img className="pick-photo" src={photoSrc} alt={name} onError={() => setBroken(true)} />
         ) : (
           <div className="pick-photo pick-placeholder" aria-hidden="true">
             <span className="pick-initial">{[...name][0]?.toUpperCase()}</span>

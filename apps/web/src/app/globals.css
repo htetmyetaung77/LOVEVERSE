@@ -739,3 +739,40 @@ p {
   text-align: center;
   font-weight: 700;
 }
+
+/* Profile page + photo upload */
+.profile-card {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  align-items: flex-start;
+}
+.profile-photo {
+  display: block;
+  width: 160px;
+  height: 160px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 3px solid rgba(255, 255, 255, 0.25);
+  box-shadow: 0 14px 34px rgba(255, 77, 141, 0.35);
+}
+.profile-photo-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 3.5rem;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.92);
+  background: linear-gradient(150deg, rgba(255, 77, 141, 0.55), rgba(139, 92, 246, 0.55));
+}
+.profile-summary {
+  flex: 1;
+  min-width: min(100%, 260px);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  align-items: flex-start;
+}
+.profile-photo-actions {
+  margin-top: 0.25rem;
+}

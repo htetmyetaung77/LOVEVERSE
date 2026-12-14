@@ -3,22 +3,34 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   HttpCode,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { AuthenticatedUser, CurrentUser, JwtAuthGuard } from '../auth/guards';
+
+/** Minimal Express response surface used by the photo route. */
+interface PhotoResponse {
+  setHeader(name: string, value: string): void;
+  status(code: number): PhotoResponse;
+  send(body: Uint8Array): void;
+  end(): void;
+}
 import { DatingService } from './dating.service';
 import {
   CreateMessageDto,
   CreateReportDto,
   CreateSwipeDto,
   UpdateProfileDto,
+  UploadProfilePhotoDto,
   UserIdDto,
 } from './dto';
 
@@ -37,6 +49,53 @@ export class DatingController {
   @Patch('profile/me')
   updateMyProfile(@CurrentUser() user: AuthenticatedUser, @Body() dto: UpdateProfileDto) {
     return this.dating.updateMyProfile(user.id, dto);
+  }
+
+  /** Upload a profile photo (base64 JPEG/PNG/WebP, max 5 MB). */
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('profile/photo')
+  uploadProfilePhoto(@CurrentUser() user: AuthenticatedUser, @Body() dto: UploadProfilePhotoDto) {
+    return this.dating.uploadProfilePhoto(user.id, dto.imageBase64);
+  }
+
+  /** Remove the caller's uploaded profile photo(s). */
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Delete('profile/photo')
+  deleteProfilePhoto(@CurrentUser() user: AuthenticatedUser) {
+    return this.dating.deleteProfilePhoto(user.id);
+  }
+
+  /**
+   * Serve an uploaded profile photo to any logged-in user. Keys are
+   * unguessable and content never changes under a key, so private
+   * caching + ETag revalidation are safe.
+   */
+  @Get('profile/photos/:key')
+  async getProfilePhoto(
+    @Param('key') key: string,
+    @Headers('if-none-match') ifNoneMatch: string | undefined,
+    @Res() res: PhotoResponse,
+  ) {
+    const photo = await this.dating.getProfilePhoto(key);
+    const etag = `"${photo.storageKey}"`;
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('ETag', etag);
+    if (ifNoneMatch === etag) {
+      res.status(304).end();
+      return;
+    }
+    const extension =
+      photo.contentType === 'image/png'
+        ? 'png'
+        : photo.contentType === 'image/webp'
+          ? 'webp'
+          : 'jpg';
+    res.setHeader('Content-Type', photo.contentType);
+    res.setHeader('Content-Length', String(photo.data.length));
+    res.setHeader('Content-Disposition', `inline; filename="profile-photo.${extension}"`);
+    res.status(200).send(photo.data);
   }
 
   @Get('discover')

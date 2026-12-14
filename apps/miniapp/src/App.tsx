@@ -4,11 +4,13 @@ import type { Locale } from '@loveverse/shared';
 import {
   ApiClient,
   ApiError,
+  PROFILE_PHOTO_ACCEPT,
   apiBaseUrl,
   betaRegistrationErrorKind,
   isMaintenanceError,
   maintenanceMessagesFromError,
   profileCompletionPercent,
+  validateProfilePhotoFile,
   type Conversation,
   type DiscoverProfile,
   type Match,
@@ -34,6 +36,7 @@ import {
   ProfileCompletionBanner,
 } from './Growth';
 import { DailyPicksView } from './DailyPicks';
+import { usePhotoSrc } from './photo';
 
 type View =
   | 'discover'
@@ -80,13 +83,15 @@ function Avatar({
   className?: string;
 }) {
   const [broken, setBroken] = useState(false);
+  const src = usePhotoSrc(api, photoUrl);
+  useEffect(() => setBroken(false), [photoUrl]);
   const label = name?.trim() || '?';
   const hue = hueOf(label);
-  if (photoUrl && !broken) {
+  if (src && !broken) {
     return (
       <img
         className={`avatar ${className}`}
-        src={photoUrl}
+        src={src}
         alt={label}
         onError={() => setBroken(true)}
       />
@@ -284,6 +289,8 @@ function DiscoverCard({
   onPointerUp?: () => void;
 }) {
   const [broken, setBroken] = useState(false);
+  const photoSrc = usePhotoSrc(api, profile.photoUrl);
+  useEffect(() => setBroken(false), [profile.photoUrl]);
   const name = profile.displayName?.trim() || '—';
   const hue = hueOf(profile.id || name);
   const place = [profile.city, profile.countryCode].filter(Boolean).join(', ');
@@ -307,10 +314,10 @@ function DiscoverCard({
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
     >
-      {profile.photoUrl && !broken ? (
+      {photoSrc && !broken ? (
         <img
           className="swipe-photo"
-          src={profile.photoUrl}
+          src={photoSrc}
           alt={name}
           draggable={false}
           onError={() => setBroken(true)}
@@ -1012,7 +1019,6 @@ interface ProfileForm {
   interests: string;
   city: string;
   countryCode: string;
-  photoUrl: string;
 }
 
 const EMPTY_FORM: ProfileForm = {
@@ -1023,7 +1029,6 @@ const EMPTY_FORM: ProfileForm = {
   interests: '',
   city: '',
   countryCode: 'MM',
-  photoUrl: '',
 };
 
 const formFromProfile = (p: Profile): ProfileForm => ({
@@ -1034,7 +1039,6 @@ const formFromProfile = (p: Profile): ProfileForm => ({
   interests: p.interests.join(', '),
   city: p.city ?? '',
   countryCode: p.countryCode ?? 'MM',
-  photoUrl: p.photoUrl ?? '',
 });
 
 function ProfileView({
@@ -1065,7 +1069,15 @@ function ProfileView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [exporting, setExporting] = useState(false);
+  // Server-side photo (relative /profile/photos/<key> or external URL).
+  // Kept out of the form: only upload/remove endpoints change it, and the
+  // raw value is never shown as text.
+  const [currentPhoto, setCurrentPhoto] = useState<string | null>(null);
+  const [pendingPhoto, setPendingPhoto] = useState<{ file: File; previewUrl: string } | null>(null);
+  const [photoBusy, setPhotoBusy] = useState<'upload' | 'remove' | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const previewUrlRef = useRef<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteText, setDeleteText] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -1076,12 +1088,14 @@ function ProfileView({
     try {
       const profile = await api.getProfile();
       setForm(formFromProfile(profile));
+      setCurrentPhoto(profile.photoUrl);
       setServerCompletion(profile.completion);
       setIsNew(!profile.displayName);
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
         // No profile yet — first-time setup form.
         setForm(EMPTY_FORM);
+        setCurrentPhoto(null);
         setIsNew(true);
       } else {
         setError(true);
@@ -1107,7 +1121,7 @@ function ProfileView({
     interests: interestList,
     city: form.city,
     countryCode: form.countryCode,
-    photoUrl: form.photoUrl,
+    photoUrl: currentPhoto,
     completion: serverCompletion,
   });
 
@@ -1136,8 +1150,7 @@ function ProfileView({
       interests: interestList,
       city: form.city.trim() || null,
       countryCode: form.countryCode.trim().toUpperCase().slice(0, 2) || null,
-      photoUrl: form.photoUrl.trim() || null,
-      photos: form.photoUrl.trim() ? [form.photoUrl.trim()] : [],
+      // No photoUrl/photos: the server photo is preserved as-is.
     };
     try {
       const saved = await api.updateProfile(patch);
@@ -1146,13 +1159,11 @@ function ProfileView({
         formFromProfile({
           ...saved,
           ...Object.fromEntries(
-            Object.entries(patch).filter(
-              ([k]) => saved[k as keyof Profile] == null && k !== 'photos',
-            ),
+            Object.entries(patch).filter(([k]) => saved[k as keyof Profile] == null),
           ),
-          photos: saved.photos.length ? saved.photos : patch.photos,
         } as Profile),
       );
+      if (saved.photoUrl) setCurrentPhoto(saved.photoUrl);
       setServerCompletion(saved.completion);
       setIsNew(false);
       notify(tr('app.profile.saved'));
@@ -1163,25 +1174,71 @@ function ProfileView({
     }
   };
 
-  const exportData = async () => {
-    if (exporting) return;
-    setExporting(true);
+  const clearPendingPhoto = useCallback(() => {
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+    previewUrlRef.current = null;
+    setPendingPhoto(null);
+  }, []);
+
+  // Revoke the preview object URL if the view unmounts mid-preview.
+  useEffect(
+    () => () => {
+      if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+    },
+    [],
+  );
+
+  const pickPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    // Reset so picking the same file again still fires onChange.
+    e.target.value = '';
+    if (!file) return;
+    const invalid = validateProfilePhotoFile(file);
+    if (invalid) {
+      setPhotoError(
+        tr(
+          invalid === 'tooLarge' ? 'app.profile.photoErrorTooLarge' : 'app.profile.photoErrorType',
+        ),
+      );
+      return;
+    }
+    setPhotoError(null);
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+    const previewUrl = URL.createObjectURL(file);
+    previewUrlRef.current = previewUrl;
+    setPendingPhoto({ file, previewUrl });
+  };
+
+  const uploadPhoto = async () => {
+    if (!pendingPhoto || photoBusy) return;
+    setPhotoBusy('upload');
+    setPhotoError(null);
     try {
-      const data = await api.exportMyData();
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = 'loveverse-my-data.json';
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-      notify(tr('app.profile.exportDone'));
+      const profile = await api.uploadProfilePhoto(pendingPhoto.file);
+      setCurrentPhoto(profile.photoUrl);
+      setServerCompletion(profile.completion);
+      clearPendingPhoto();
+      notify(tr('app.profile.photoUploaded'));
     } catch {
-      notify(tr('app.common.actionFailed'));
+      setPhotoError(tr('app.profile.photoErrorFailed'));
     } finally {
-      setExporting(false);
+      setPhotoBusy(null);
+    }
+  };
+
+  const removePhoto = async () => {
+    if (!currentPhoto || photoBusy) return;
+    setPhotoBusy('remove');
+    setPhotoError(null);
+    try {
+      const profile = await api.deleteProfilePhoto();
+      setCurrentPhoto(profile.photoUrl);
+      setServerCompletion(profile.completion);
+      notify(tr('app.profile.photoRemoved'));
+    } catch {
+      setPhotoError(tr('app.profile.photoRemoveFailed'));
+    } finally {
+      setPhotoBusy(null);
     }
   };
 
@@ -1241,7 +1298,7 @@ function ProfileView({
       <div className="card profile-hero">
         <Avatar
           name={form.displayName || null}
-          photoUrl={form.photoUrl.trim() || null}
+          photoUrl={pendingPhoto?.previewUrl ?? currentPhoto}
           className="avatar-xl"
         />
         <div className="completion">
@@ -1349,15 +1406,85 @@ function ProfileView({
             <input value={form.countryCode} maxLength={2} onChange={set('countryCode')} />
           </label>
         </div>
-        <label className="field">
-          {tr('app.profile.photoUrl')}
+        <div className="field">
+          <span>{tr('app.profile.photo')}</span>
+          <p className="muted small">
+            {pendingPhoto
+              ? tr('app.profile.photoPreview')
+              : currentPhoto
+                ? tr('app.profile.photoHint')
+                : `${tr('app.profile.photoNone')} ${tr('app.profile.photoHint')}`}
+          </p>
+          {photoError && (
+            <p className="photo-error" role="alert">
+              {photoError}
+            </p>
+          )}
           <input
-            value={form.photoUrl}
-            placeholder={tr('app.profile.photoUrlPh')}
-            inputMode="url"
-            onChange={set('photoUrl')}
+            ref={photoInputRef}
+            type="file"
+            accept={PROFILE_PHOTO_ACCEPT}
+            hidden
+            aria-label={tr('app.profile.photoUpload')}
+            onChange={pickPhoto}
           />
-        </label>
+          <div className="photo-actions">
+            {pendingPhoto ? (
+              <>
+                <button
+                  type="button"
+                  className="primary grow"
+                  disabled={photoBusy !== null}
+                  onClick={() => void uploadPhoto()}
+                >
+                  📸{' '}
+                  {photoBusy === 'upload'
+                    ? tr('app.profile.photoUploading')
+                    : tr('app.profile.photoUpload')}
+                </button>
+                <button
+                  type="button"
+                  className="ghost"
+                  disabled={photoBusy !== null}
+                  onClick={() => photoInputRef.current?.click()}
+                >
+                  {tr('app.profile.photoChange')}
+                </button>
+                <button
+                  type="button"
+                  className="ghost"
+                  disabled={photoBusy !== null}
+                  onClick={clearPendingPhoto}
+                >
+                  {tr('app.common.cancel')}
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="ghost grow"
+                  disabled={photoBusy !== null}
+                  onClick={() => photoInputRef.current?.click()}
+                >
+                  📸 {currentPhoto ? tr('app.profile.photoChange') : tr('app.profile.photoUpload')}
+                </button>
+                {currentPhoto && (
+                  <button
+                    type="button"
+                    className="ghost danger-outline"
+                    disabled={photoBusy !== null}
+                    onClick={() => void removePhoto()}
+                  >
+                    {photoBusy === 'remove'
+                      ? tr('app.profile.photoRemoving')
+                      : tr('app.profile.photoRemove')}
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </div>
         <button className="primary wide" type="submit" disabled={saving}>
           {saving ? tr('app.profile.saving') : tr('app.profile.save')}
         </button>
@@ -1414,14 +1541,6 @@ function ProfileView({
         </div>
         <button className="ghost" onClick={signOut}>
           {tr('app.profile.signOut')}
-        </button>
-      </section>
-
-      <section className="card stack">
-        <h3>{tr('app.profile.dataTitle')}</h3>
-        <p className="muted small">{tr('app.profile.dataBody')}</p>
-        <button className="ghost" disabled={exporting} onClick={() => void exportData()}>
-          ⬇️ {exporting ? tr('app.profile.exporting') : tr('app.profile.exportData')}
         </button>
       </section>
 

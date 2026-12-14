@@ -363,7 +363,7 @@ export class AuthService {
       },
     });
     if (!user || user.deletedAt) throw new UnauthorizedException('Account is not active');
-    const [swipes, matches, messages, feedback, reports, blocks, successfulReferrals] =
+    const [swipes, matches, messages, feedback, reports, blocks, successfulReferrals, photos] =
       await Promise.all([
         this.prisma.swipe.findMany({
           where: { swiperId: userId },
@@ -418,6 +418,12 @@ export class AuthService {
         this.prisma.referralAttribution.count({
           where: { referralCode: { userId } },
         }),
+        // Uploaded-photo metadata only — never the image bytes.
+        this.prisma.profilePhoto.findMany({
+          where: { userId },
+          orderBy: { createdAt: 'asc' },
+          select: { storageKey: true, contentType: true, sizeBytes: true, createdAt: true },
+        }),
       ]);
     const cap = <T>(rows: T[]) => rows.slice(0, LIMIT);
     const truncated = {
@@ -456,6 +462,12 @@ export class AuthService {
             updatedAt: user.profile.updatedAt,
           }
         : null,
+      profilePhotos: photos.map((p) => ({
+        path: `/profile/photos/${p.storageKey}`,
+        contentType: p.contentType,
+        sizeBytes: p.sizeBytes,
+        createdAt: p.createdAt,
+      })),
       preferences: user.preferences,
       privacy: user.privacy,
       telegram: user.telegram
@@ -544,6 +556,9 @@ export class AuthService {
       await tx.verificationToken.deleteMany({ where: { userId } });
       await tx.authProvider.deleteMany({ where: { userId } });
       await tx.telegramAccount.deleteMany({ where: { userId } });
+      // Anonymization keeps the user row, so the FK cascade never
+      // fires: uploaded photo bytes must be deleted explicitly.
+      await tx.profilePhoto.deleteMany({ where: { userId } });
       await tx.profile.deleteMany({ where: { userId } });
       await tx.preferences.deleteMany({ where: { userId } });
       await tx.privacySettings.deleteMany({ where: { userId } });

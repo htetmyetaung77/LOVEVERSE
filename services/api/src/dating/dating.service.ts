@@ -4,11 +4,21 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { randomBytes } from 'crypto';
 import { Gender, Prisma, Profile, ReportStatus, SwipeAction, User } from '@prisma/client';
 import { ageFromDob } from '@loveverse/shared';
 import { AUDIT_ACTIONS, AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateReportDto, CreateSwipeDto, UpdateProfileDto } from './dto';
+import {
+  MAX_PROFILE_PHOTOS,
+  MAX_UPLOADED_PROFILE_PHOTOS,
+  isUploadedPhotoPath,
+  isWebPhoto,
+  processProfilePhoto,
+  uploadedPhotoKey,
+  uploadedPhotoPath,
+} from './profile-photo';
 
 type ProfileWithPrefs = {
   profile: Profile | null;
@@ -27,10 +37,14 @@ export function publicProfile(user: User & { profile: Profile | null }) {
     city: p?.city ?? null,
     countryCode: p?.countryCode ?? null,
     interests: p?.interests ?? [],
-    // Bot photos are stored as tg:<file_id> (only usable inside
-    // Telegram); never expose them as web image URLs.
-    photoUrl: p?.photoUrl ?? p?.photos?.find((photo) => /^https?:\/\//.test(photo)) ?? null,
-    photos: (p?.photos ?? []).filter((photo) => /^https?:\/\//.test(photo)),
+    // Only https URLs and uploaded-photo paths (/profile/photos/<key>,
+    // auth-served) are exposed to web clients. Bot photos are stored
+    // as tg:<file_id> (only usable inside Telegram) and never leak.
+    photoUrl:
+      p?.photoUrl && isWebPhoto(p.photoUrl)
+        ? p.photoUrl
+        : (p?.photos?.find((photo) => isWebPhoto(photo)) ?? null),
+    photos: (p?.photos ?? []).filter((photo) => isWebPhoto(photo)),
     isVerified: p?.isVerified ?? false,
   };
 }
@@ -69,6 +83,55 @@ export class DatingService {
     if (dto.minAge !== undefined && dto.maxAge !== undefined && dto.minAge > dto.maxAge) {
       throw new BadRequestException('minAge must not exceed maxAge');
     }
+    // Photo entries a client may set: https URLs and the caller's own
+    // uploaded-photo paths. tg:<file_id> entries are server-managed
+    // (bot) — clients cannot forge them, and existing ones are merged
+    // back in when dto.photos omits them so a web edit never wipes
+    // the bot photo.
+    let photoUrl: string | null | undefined;
+    let photos: string[] | undefined;
+    if (dto.photoUrl !== undefined || dto.photos !== undefined) {
+      const [existing, owned] = await Promise.all([
+        this.prisma.profile.findUnique({ where: { userId } }),
+        this.prisma.profilePhoto.findMany({
+          where: { userId },
+          select: { storageKey: true },
+        }),
+      ]);
+      const ownedKeys = new Set(owned.map((p) => p.storageKey));
+      const validateEntry = (value: string): string => {
+        const entry = value.trim();
+        const key = uploadedPhotoKey(entry);
+        if (key !== null) {
+          if (!ownedKeys.has(key)) {
+            throw new BadRequestException('photo does not belong to you');
+          }
+          return entry;
+        }
+        let url: URL;
+        try {
+          url = new URL(entry);
+        } catch {
+          throw new BadRequestException('photo must be an https URL or an uploaded photo');
+        }
+        if (url.protocol !== 'https:' || !url.hostname || url.username || url.password) {
+          throw new BadRequestException('photo must be an https URL or an uploaded photo');
+        }
+        return entry;
+      };
+      if (dto.photoUrl !== undefined) {
+        // Empty string clears the photo (existing clients send it).
+        photoUrl = dto.photoUrl.trim() === '' ? null : validateEntry(dto.photoUrl);
+      }
+      if (dto.photos !== undefined) {
+        const requested = [...new Set(dto.photos.map(validateEntry))];
+        const telegramPhotos = (existing?.photos ?? []).filter((p) => p.startsWith('tg:'));
+        photos = [...requested, ...telegramPhotos.filter((p) => !requested.includes(p))].slice(
+          0,
+          MAX_PROFILE_PHOTOS,
+        );
+      }
+    }
     const profileData: Prisma.ProfileUpdateInput = {
       ...(dto.displayName !== undefined ? { displayName: dto.displayName.trim() } : {}),
       ...(dto.bio !== undefined ? { bio: dto.bio } : {}),
@@ -76,8 +139,8 @@ export class DatingService {
       ...(dto.interests !== undefined ? { interests: dto.interests } : {}),
       ...(dto.city !== undefined ? { city: dto.city } : {}),
       ...(dto.countryCode !== undefined ? { countryCode: dto.countryCode.toUpperCase() } : {}),
-      ...(dto.photoUrl !== undefined ? { photoUrl: dto.photoUrl } : {}),
-      ...(dto.photos !== undefined ? { photos: dto.photos } : {}),
+      ...(photoUrl !== undefined ? { photoUrl } : {}),
+      ...(photos !== undefined ? { photos } : {}),
     };
     const prefData = {
       ...(dto.lookingFor !== undefined ? { lookingFor: dto.lookingFor } : {}),
@@ -96,8 +159,8 @@ export class DatingService {
           interests: dto.interests ?? [],
           city: dto.city,
           countryCode: dto.countryCode?.toUpperCase(),
-          photoUrl: dto.photoUrl,
-          photos: dto.photos ?? [],
+          photoUrl: photoUrl ?? null,
+          photos: photos ?? [],
         },
       }),
       this.prisma.preferences.upsert({
@@ -107,6 +170,101 @@ export class DatingService {
       }),
     ]);
     return this.getMyProfile(userId);
+  }
+
+  // ---- Profile photo upload ------------------------------------------------
+  /**
+   * POST /profile/photo — validate + metadata-strip the image, store
+   * it in Postgres, prepend /profile/photos/<key> to profile.photos
+   * (existing https/tg: entries preserved, total capped at 6) and
+   * make it photoUrl. At most 6 uploaded rows per user: uploading a
+   * 7th deletes the oldest uploaded photo.
+   */
+  async uploadProfilePhoto(userId: string, imageBase64: string) {
+    const processed = processProfilePhoto(imageBase64);
+    const storageKey = randomBytes(24).toString('base64url');
+    const path = uploadedPhotoPath(storageKey);
+    await this.prisma.$transaction(async (tx) => {
+      // Serialize concurrent uploads/deletes for this user.
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+      await tx.profilePhoto.create({
+        data: {
+          userId,
+          storageKey,
+          contentType: processed.contentType,
+          sizeBytes: processed.data.length,
+          data: new Uint8Array(processed.data),
+        },
+      });
+      const uploaded = await tx.profilePhoto.findMany({
+        where: { userId },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: { id: true, storageKey: true },
+      });
+      const excess = uploaded
+        .filter((p) => p.storageKey !== storageKey)
+        .slice(0, Math.max(0, uploaded.length - MAX_UPLOADED_PROFILE_PHOTOS));
+      if (excess.length) {
+        await tx.profilePhoto.deleteMany({ where: { id: { in: excess.map((p) => p.id) } } });
+      }
+      const removedPaths = new Set(excess.map((p) => uploadedPhotoPath(p.storageKey)));
+      const profile = await tx.profile.findUnique({ where: { userId } });
+      const photos = [
+        path,
+        ...(profile?.photos ?? []).filter((p) => p !== path && !removedPaths.has(p)),
+      ].slice(0, MAX_PROFILE_PHOTOS);
+      await tx.profile.upsert({
+        where: { userId },
+        update: { photos, photoUrl: path },
+        create: { userId, displayName: '', photos, photoUrl: path },
+      });
+    });
+    return this.getMyProfile(userId);
+  }
+
+  /**
+   * DELETE /profile/photo — removes every uploaded photo the caller
+   * owns and clears uploaded-path entries from photoUrl/photos.
+   * https and tg: entries are preserved. Scoped to the caller, so
+   * another user's photos can never be deleted through this route.
+   */
+  async deleteProfilePhoto(userId: string) {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+      await tx.profilePhoto.deleteMany({ where: { userId } });
+      const profile = await tx.profile.findUnique({ where: { userId } });
+      if (profile) {
+        await tx.profile.update({
+          where: { userId },
+          data: {
+            photos: profile.photos.filter((p) => !isUploadedPhotoPath(p)),
+            ...(profile.photoUrl && isUploadedPhotoPath(profile.photoUrl)
+              ? { photoUrl: null }
+              : {}),
+          },
+        });
+      }
+    });
+    return this.getMyProfile(userId);
+  }
+
+  /**
+   * GET /profile/photos/:key — bytes for any logged-in user (profile
+   * photos are shown in discover/matches). 404 for unknown keys and
+   * for photos whose owner is banned/deleted.
+   */
+  async getProfilePhoto(storageKey: string) {
+    if (uploadedPhotoKey(uploadedPhotoPath(storageKey)) === null) {
+      throw new NotFoundException('Photo not found');
+    }
+    const photo = await this.prisma.profilePhoto.findUnique({
+      where: { storageKey },
+      include: { user: { select: { deletedAt: true, isBanned: true } } },
+    });
+    if (!photo || photo.user.deletedAt || photo.user.isBanned) {
+      throw new NotFoundException('Photo not found');
+    }
+    return photo;
   }
 
   private profileResponse(

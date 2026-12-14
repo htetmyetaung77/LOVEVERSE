@@ -1306,3 +1306,15 @@ button:disabled {
   font-size: 11px;
   white-space: nowrap;
 }
+
+/* Profile photo upload */
+.photo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.photo-error {
+  color: #ff8fa5;
+  font-size: 13px;
+  font-weight: 600;
+}

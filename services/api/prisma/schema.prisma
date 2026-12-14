@@ -94,6 +94,7 @@ model User {
   feedbacks             Feedback[]
   dailyPicks            DailyPick[]          @relation("DailyPickUser")
   dailyPicksAsCandidate DailyPick[]          @relation("DailyPickCandidate")
+  profilePhotos         ProfilePhoto[]
 
   @@index([deletedAt])
   @@index([lastActiveAt])
@@ -433,4 +434,23 @@ model DailyPick {
   @@index([candidateId, dateKey])
   @@index([dateKey, action])
   @@map("daily_picks")
+}
+
+/// User-uploaded profile photo, stored in Postgres (no object storage
+/// yet). Served auth-only at GET /profile/photos/:storageKey; the
+/// profile's photoUrl/photos hold that path. Bytes are metadata-
+/// stripped (EXIF/XMP/text chunks) before storage. Rows cascade on
+/// user deletion and are explicitly deleted on account anonymization.
+model ProfilePhoto {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @db.Uuid
+  storageKey  String   @unique
+  contentType String
+  sizeBytes   Int
+  data        Bytes
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("profile_photos")
 }

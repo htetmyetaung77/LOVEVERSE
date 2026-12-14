@@ -78,18 +78,15 @@ export interface Profile {
   completion: number | null;
 }
 
+/**
+ * Profile fields the form may PATCH. Photo fields are deliberately absent:
+ * the photo is managed only via POST/DELETE /profile/photo, so saving the
+ * form can never overwrite (or clear) the server-side photo.
+ */
 export type ProfilePatch = Partial<
   Pick<
     Profile,
-    | 'displayName'
-    | 'bio'
-    | 'gender'
-    | 'lookingFor'
-    | 'interests'
-    | 'city'
-    | 'countryCode'
-    | 'photoUrl'
-    | 'photos'
+    'displayName' | 'bio' | 'gender' | 'lookingFor' | 'interests' | 'city' | 'countryCode'
   >
 >;
 
@@ -193,6 +190,56 @@ export function normalizeProfile(payload: unknown): Profile {
     photos: photos.length ? photos : photoUrl ? [photoUrl] : [],
     completion: normalizeCompletion(r.completion ?? r.completionPercent ?? r.completeness),
   };
+}
+
+// ---- Profile photo upload / authenticated photo display ----
+
+/** Client-side upload limits (mirrors the API contract). */
+export const MAX_PROFILE_PHOTO_BYTES = 5 * 1024 * 1024;
+export const PROFILE_PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp';
+export const PROFILE_PHOTO_TYPES: readonly string[] = ['image/jpeg', 'image/png', 'image/webp'];
+
+export type ProfilePhotoValidationError = 'type' | 'tooLarge' | 'empty';
+
+/** Validate a picked file before preview/upload. Null = acceptable. */
+export function validateProfilePhotoFile(file: {
+  type: string;
+  size: number;
+}): ProfilePhotoValidationError | null {
+  if (!PROFILE_PHOTO_TYPES.includes(file.type)) return 'type';
+  if (!file.size) return 'empty';
+  if (file.size > MAX_PROFILE_PHOTO_BYTES) return 'tooLarge';
+  return null;
+}
+
+/** Base64-encode raw bytes (chunked so large photos do not overflow the stack). */
+export function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+/** Read a picked file/blob as the raw base64 string POST /profile/photo expects. */
+export async function fileToBase64(file: Pick<Blob, 'arrayBuffer'>): Promise<string> {
+  return bytesToBase64(new Uint8Array(await file.arrayBuffer()));
+}
+
+/**
+ * Uploaded photos come back as a relative `/profile/photos/<key>` path whose
+ * GET requires the Authorization header — an <img> tag cannot send one, so
+ * those bytes must be fetched with auth and shown via an object URL.
+ * External http(s)/data/blob URLs are used directly.
+ */
+export function isProtectedPhotoPath(path: string | null | undefined): boolean {
+  return typeof path === 'string' && /^\/?profile\/photos\//.test(path.trim());
+}
+
+/** True for values an <img> can load as-is (external URL, data:, blob:). */
+export function isDirectPhotoSrc(path: string | null | undefined): boolean {
+  return typeof path === 'string' && /^(https?:|data:|blob:)/i.test(path.trim());
 }
 
 /**
@@ -1123,6 +1170,8 @@ export function normalizeRateLimits(payload: unknown): RateLimitStats {
  */
 export class ApiClient {
   private accessToken: string | null = null;
+  /** Object URLs for authenticated /profile/photos/* paths, by path. */
+  private photoCache = new Map<string, Promise<string | null>>();
 
   constructor(
     private readonly baseUrl: string,
@@ -1212,8 +1261,7 @@ export class ApiClient {
 
   async logout(): Promise<void> {
     const refreshToken = this.storage?.getItem(REFRESH_KEY);
-    this.accessToken = null;
-    this.storage?.removeItem(REFRESH_KEY);
+    this.clearSession();
     if (refreshToken) {
       await this.request('/auth/logout', {
         method: 'POST',
@@ -1235,6 +1283,102 @@ export class ApiClient {
         body: JSON.stringify(patch),
       }),
     );
+  }
+
+  /**
+   * Upload/replace the profile photo (POST /profile/photo {imageBase64}).
+   * Returns the updated profile, same shape as GET /profile/me.
+   */
+  async uploadProfilePhoto(file: Blob): Promise<Profile> {
+    const invalid = validateProfilePhotoFile(file);
+    if (invalid) throw new ApiError(400, `invalid-photo-${invalid}`);
+    const imageBase64 = await fileToBase64(file);
+    const profile = normalizeProfile(
+      await this.request<unknown>('/profile/photo', {
+        method: 'POST',
+        body: JSON.stringify({ imageBase64 }),
+      }),
+    );
+    this.evictPhotoCache(profile);
+    return profile;
+  }
+
+  /** Remove the profile photo (DELETE /profile/photo). Returns the profile. */
+  async deleteProfilePhoto(): Promise<Profile> {
+    const profile = normalizeProfile(
+      await this.request<unknown>('/profile/photo', { method: 'DELETE' }),
+    );
+    this.evictPhotoCache(profile);
+    return profile;
+  }
+
+  /**
+   * Resolve a photo value to an <img>-loadable src. External URLs pass
+   * through; `/profile/photos/<key>` is fetched with the auth header and
+   * cached as an object URL. Null when there is no photo or it fails to
+   * load (callers show their placeholder).
+   */
+  resolvePhotoSrc(path: string | null | undefined): Promise<string | null> {
+    const value = path?.trim();
+    if (!value) return Promise.resolve(null);
+    if (isDirectPhotoSrc(value)) return Promise.resolve(value);
+    if (!isProtectedPhotoPath(value))
+      return Promise.resolve(`${this.baseUrl}${value.startsWith('/') ? '' : '/'}${value}`);
+    let cached = this.photoCache.get(value);
+    if (!cached) {
+      cached = this.fetchPhotoObjectUrl(value).catch(() => null);
+      this.photoCache.set(value, cached);
+      // Do not cache failures forever: a later render may retry (e.g. the
+      // session was restored after the first attempt).
+      void cached.then((src) => {
+        if (!src && this.photoCache.get(value) === cached) this.photoCache.delete(value);
+      });
+    }
+    return cached;
+  }
+
+  private async fetchPhotoObjectUrl(path: string, retry = true): Promise<string> {
+    const normalized = path.startsWith('/') ? path : `/${path}`;
+    let res: Response;
+    try {
+      res = await this.fetchFn(`${this.baseUrl}${normalized}`, {
+        headers: this.accessToken ? { authorization: `Bearer ${this.accessToken}` } : {},
+      });
+    } catch {
+      throw new ApiError(0, 'network');
+    }
+    if (res.status === 401 && retry && this.storage?.getItem(REFRESH_KEY)) {
+      const refreshed = await this.refresh().catch(() => false);
+      if (refreshed) return this.fetchPhotoObjectUrl(path, false);
+    }
+    if (!res.ok) throw new ApiError(res.status, `HTTP ${res.status}`);
+    return URL.createObjectURL(await res.blob());
+  }
+
+  /**
+   * Drop cached object URLs for a profile's photo paths after upload/delete,
+   * so a reused path is re-fetched instead of showing the previous photo.
+   */
+  private evictPhotoCache(profile: Profile): void {
+    for (const path of [profile.photoUrl, ...profile.photos]) {
+      if (!path) continue;
+      const cached = this.photoCache.get(path);
+      if (!cached) continue;
+      this.photoCache.delete(path);
+      void cached.then((src) => {
+        if (src?.startsWith('blob:')) URL.revokeObjectURL(src);
+      });
+    }
+  }
+
+  /** Revoke every cached photo object URL (logout / account deletion). */
+  clearPhotoCache(): void {
+    for (const cached of this.photoCache.values()) {
+      void cached.then((src) => {
+        if (src?.startsWith('blob:')) URL.revokeObjectURL(src);
+      });
+    }
+    this.photoCache.clear();
   }
 
   async discover(): Promise<DiscoverProfile[]> {
@@ -1540,6 +1684,7 @@ export class ApiClient {
   clearSession(): void {
     this.accessToken = null;
     this.storage?.removeItem(REFRESH_KEY);
+    this.clearPhotoCache();
   }
 
   get hasSession(): boolean {

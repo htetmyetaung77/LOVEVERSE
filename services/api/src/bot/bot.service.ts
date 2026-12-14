@@ -5,6 +5,7 @@ import type { Update } from 'grammy/types';
 import { findReferralCode } from '../growth/referral-code';
 import { PrismaService } from '../prisma/prisma.service';
 import { createBot } from './bot.commands';
+import { BotFlowService } from './bot-flow.service';
 import { normalizeBotUrls } from './bot-urls';
 
 export type BotMode = 'off' | 'webhook' | 'polling';
@@ -29,6 +30,7 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly config: ConfigService,
     private readonly prisma: PrismaService,
+    private readonly flow?: BotFlowService,
   ) {}
 
   get mode(): BotMode {
@@ -47,6 +49,7 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
     const token = this.config.get<string>('BOT_TOKEN');
     if (!token || this.mode === 'off') return null;
     this.bot = createBot(token, {
+      flow: this.flow,
       webAppUrl: this.config.get<string>('WEBAPP_URL'),
       recordReferralClick: async (rawCode) => {
         const code = await findReferralCode(this.prisma, rawCode);
@@ -122,8 +125,11 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
     });
     await bot.api.setMyCommands([
       { command: 'start', description: 'Start LOVEVERSE' },
-      { command: 'help', description: 'Help' },
+      { command: 'browse', description: 'Browse profiles' },
+      { command: 'matches', description: 'My matches' },
       { command: 'profile', description: 'My profile' },
+      { command: 'settings', description: 'Language settings' },
+      { command: 'help', description: 'Help' },
     ]);
     this.logger.log('bot webhook + menu button + commands configured');
   }

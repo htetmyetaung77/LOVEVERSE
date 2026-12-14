@@ -8,5 +8,6 @@ import { DatingService } from './dating.service';
   imports: [AuthModule],
   controllers: [DatingController, AdminController],
   providers: [DatingService],
+  exports: [DatingService],
 })
 export class DatingModule {}

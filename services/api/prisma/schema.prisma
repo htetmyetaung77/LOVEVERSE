@@ -339,3 +339,21 @@ model BetaSettings {
 
   @@map("beta_settings")
 }
+
+/// Conversational bot flow state, keyed by Telegram user id.
+/// `step` is the onboarding/browse state machine position; `data`
+/// holds in-progress answers (age, gender, ...) as JSON.
+model BotSession {
+  id           String   @id @default(uuid()) @db.Uuid
+  telegramId   BigInt   @unique
+  userId       String?  @db.Uuid
+  step         String   @default("language")
+  locale       String   @default("my")
+  data         Json     @default("{}")
+  referralCode String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([step])
+  @@map("bot_sessions")
+}

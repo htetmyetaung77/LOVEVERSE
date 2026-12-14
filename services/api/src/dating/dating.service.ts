@@ -26,8 +26,10 @@ export function publicProfile(user: User & { profile: Profile | null }) {
     city: p?.city ?? null,
     countryCode: p?.countryCode ?? null,
     interests: p?.interests ?? [],
-    photoUrl: p?.photoUrl ?? p?.photos?.[0] ?? null,
-    photos: p?.photos ?? [],
+    // Bot photos are stored as tg:<file_id> (only usable inside
+    // Telegram); never expose them as web image URLs.
+    photoUrl: p?.photoUrl ?? p?.photos?.find((photo) => /^https?:\/\//.test(photo)) ?? null,
+    photos: (p?.photos ?? []).filter((photo) => /^https?:\/\//.test(photo)),
     isVerified: p?.isVerified ?? false,
   };
 }

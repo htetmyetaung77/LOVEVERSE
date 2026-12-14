@@ -15,7 +15,7 @@ import { join, sep } from 'path';
  *   /                  Next.js website static export (apps/web/out)
  *   /app, /app/*       Telegram Mini App (apps/miniapp/dist, Vite base /app/)
  *   /health, /auth/*, /telegram/webhook, /docs, /profile/*, /discover,
- *   /swipes, /matches, /conversations/*, /blocks/*, /reports, /daily-picks/*, /admin/*,
+ *   /swipes, /matches, /conversations/*, /blocks/*, /reports, /daily-picks/*, /stories/*, /admin/*,
  *   /growth/*, /announcements/*, /maintenance/*  Nest API routes (unchanged)
  *   anything else      website 404.html (404 status)
  *
@@ -27,7 +27,7 @@ import { join, sep } from 'path';
  * export later contains e.g. discover.html or an admin/ directory.
  */
 const API_PATH =
-  /^\/(health|auth|telegram|docs|profile|discover|swipes|matches|conversations|blocks|reports|daily-picks|admin|growth|announcements|maintenance)(\/|$)/;
+  /^\/(health|auth|telegram|docs|profile|discover|swipes|matches|conversations|blocks|reports|daily-picks|stories|admin|growth|announcements|maintenance)(\/|$)/;
 const API_GUARD_PREFIX = '/__loveverse_api__';
 
 interface GuardRequest {

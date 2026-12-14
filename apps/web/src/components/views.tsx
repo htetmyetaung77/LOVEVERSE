@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { MINI_APP_URL, TELEGRAM_URL, useSite } from './providers';
+import { StoriesRow } from './stories';
 
 function Card({ title, body, icon }: { title: string; body: string; icon: string }) {
   return (
@@ -41,6 +42,8 @@ export function HomeView() {
         </p>
         <p className="muted small">{t('web.common.freeBeta')}</p>
       </section>
+
+      <StoriesRow />
 
       <section className="container section">
         <h2>{t('web.home.featuresTitle')}</h2>

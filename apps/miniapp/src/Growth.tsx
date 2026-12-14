@@ -22,6 +22,7 @@ import {
   type ModerationReport,
   type RateLimitStats,
   type ReferralStats,
+  type StoriesStats,
 } from './api';
 import { openTelegramLink } from './telegram';
 
@@ -1078,6 +1079,7 @@ export function AdminBetaView({
   const [maxUsersInput, setMaxUsersInput] = useState('');
   const [dailyLimitInput, setDailyLimitInput] = useState('');
   const [dailyStats, setDailyStats] = useState<DailyPicksStats | null>(null);
+  const [storiesStats, setStoriesStats] = useState<StoriesStats | null>(null);
   const [health, setHealth] = useState<AdminHealth | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -1113,6 +1115,7 @@ export function AdminBetaView({
       rateResult,
       announcementsResult,
       dailyStatsResult,
+      storiesStatsResult,
     ] = await Promise.allSettled([
       api.adminBetaSettings(),
       api.adminHealth(),
@@ -1122,6 +1125,7 @@ export function AdminBetaView({
       api.adminRateLimits(),
       api.adminAnnouncements(),
       api.adminDailyPicksStats(),
+      api.adminStoriesStats(),
     ]);
     setQueue(queueResult.status === 'fulfilled' ? queueResult.value : null);
     setFlags(flagsResult.status === 'fulfilled' ? flagsResult.value : null);
@@ -1129,6 +1133,7 @@ export function AdminBetaView({
     setRateLimits(rateResult.status === 'fulfilled' ? rateResult.value : null);
     setAnnouncements(announcementsResult.status === 'fulfilled' ? announcementsResult.value : null);
     setDailyStats(dailyStatsResult.status === 'fulfilled' ? dailyStatsResult.value : null);
+    setStoriesStats(storiesStatsResult.status === 'fulfilled' ? storiesStatsResult.value : null);
     if (settingsResult.status === 'fulfilled') {
       setSettings(settingsResult.value);
       setMaxUsersInput(
@@ -1610,6 +1615,99 @@ export function AdminBetaView({
                           icon: '🔢',
                           value: String(dailyStats.limit),
                           label: tr('dailyPicks.admin.limit'),
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+            )}
+          </article>
+
+          <article className="card stack">
+            <h3>✨ {tr('stories.admin.title')}</h3>
+            {storiesStats === null || Object.values(storiesStats).every((v) => v === null) ? (
+              <p className="muted small">{tr('stories.admin.unavailable')}</p>
+            ) : (
+              <StatGrid
+                items={[
+                  ...(storiesStats.active !== null
+                    ? [
+                        {
+                          icon: '✨',
+                          value: String(storiesStats.active),
+                          label: tr('stories.admin.active'),
+                        },
+                      ]
+                    : []),
+                  ...(storiesStats.today !== null
+                    ? [
+                        {
+                          icon: '🌱',
+                          value: String(storiesStats.today),
+                          label: tr('stories.admin.today'),
+                        },
+                      ]
+                    : []),
+                  ...(storiesStats.total !== null
+                    ? [
+                        {
+                          icon: '🗂️',
+                          value: String(storiesStats.total),
+                          label: tr('stories.admin.total'),
+                        },
+                      ]
+                    : []),
+                  ...(storiesStats.photo !== null
+                    ? [
+                        {
+                          icon: '📸',
+                          value: String(storiesStats.photo),
+                          label: tr('stories.admin.photo'),
+                        },
+                      ]
+                    : []),
+                  ...(storiesStats.text !== null
+                    ? [
+                        {
+                          icon: '✏️',
+                          value: String(storiesStats.text),
+                          label: tr('stories.admin.text'),
+                        },
+                      ]
+                    : []),
+                  ...(storiesStats.views !== null
+                    ? [
+                        {
+                          icon: '👁',
+                          value: String(storiesStats.views),
+                          label: tr('stories.admin.views'),
+                        },
+                      ]
+                    : []),
+                  ...(storiesStats.reactions !== null
+                    ? [
+                        {
+                          icon: '♥️',
+                          value: String(storiesStats.reactions),
+                          label: tr('stories.admin.reactions'),
+                        },
+                      ]
+                    : []),
+                  ...(storiesStats.authors !== null
+                    ? [
+                        {
+                          icon: '👥',
+                          value: String(storiesStats.authors),
+                          label: tr('stories.admin.authors'),
+                        },
+                      ]
+                    : []),
+                  ...(storiesStats.reports !== null
+                    ? [
+                        {
+                          icon: '🚩',
+                          value: String(storiesStats.reports),
+                          label: tr('stories.admin.reports'),
                         },
                       ]
                     : []),

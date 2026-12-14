@@ -43,6 +43,14 @@ import {
   isDirectPhotoSrc,
   isProtectedPhotoPath,
   validateProfilePhotoFile,
+  STORY_BG_COLORS,
+  STORY_VIEW_MS,
+  normalizeStoriesFeed,
+  normalizeStoriesStats,
+  normalizeStoryReaction,
+  normalizeStoryViewers,
+  storyMediaPath,
+  storyTimeLabel,
 } from '../src/api';
 import { countdownLabel, scorePercent } from '../src/DailyPicks';
 import {
@@ -1605,5 +1613,266 @@ describe('Profile photo upload + authenticated display', () => {
     expect(catalogs.my).not.toHaveProperty('app.profile.photoUrl');
     expect(catalogs.en).not.toHaveProperty('app.profile.photoUrlPh');
     expect(catalogs.my).not.toHaveProperty('app.profile.photoUrlPh');
+  });
+});
+
+describe('Stories (contract, normalizers, client, admin, i18n)', () => {
+  const FEED = {
+    groups: [
+      {
+        author: { id: 'u1', displayName: 'Me', photoUrl: '/profile/photos/me' },
+        isOwn: true,
+        hasUnviewed: false,
+        stories: [
+          {
+            id: 's1',
+            type: 'TEXT',
+            text: 'Hello Yangon',
+            bgColor: '#ff4d8d',
+            photoUrl: null,
+            createdAt: '2026-12-15T00:00:00.000Z',
+            expiresAt: '2026-12-16T00:00:00.000Z',
+            viewCount: 3,
+            reactionCount: 1,
+            reactedByMe: false,
+            viewedByMe: true,
+            author: { id: 'u1', displayName: 'Me', photoUrl: '/profile/photos/me' },
+          },
+        ],
+      },
+      {
+        author: { id: 'u2', displayName: 'Thiri', photoUrl: 'https://img.example/t.jpg' },
+        isOwn: false,
+        hasUnviewed: true,
+        stories: [
+          {
+            id: 's2',
+            type: 'PHOTO',
+            text: 'Sunset',
+            bgColor: null,
+            photoUrl: '/stories/media/key2',
+            createdAt: '2026-12-15T01:00:00.000Z',
+            expiresAt: '2026-12-16T01:00:00.000Z',
+            viewCount: 0,
+            reactionCount: 2,
+            reactedByMe: true,
+            viewedByMe: false,
+            author: { id: 'u2', displayName: 'Thiri', photoUrl: 'https://img.example/t.jpg' },
+          },
+        ],
+      },
+    ],
+    nextCursor: 'cursor-2',
+  };
+
+  it('normalizes the feed contract', () => {
+    const feed = normalizeStoriesFeed(FEED);
+    expect(feed.nextCursor).toBe('cursor-2');
+    expect(feed.groups).toHaveLength(2);
+    expect(feed.groups[0].isOwn).toBe(true);
+    expect(feed.groups[0].stories[0]).toMatchObject({
+      type: 'TEXT',
+      text: 'Hello Yangon',
+      bgColor: '#ff4d8d',
+      photoUrl: null,
+      viewCount: 3,
+    });
+    expect(feed.groups[1].hasUnviewed).toBe(true);
+    expect(feed.groups[1].stories[0]).toMatchObject({
+      type: 'PHOTO',
+      photoUrl: '/stories/media/key2',
+      reactedByMe: true,
+      viewedByMe: false,
+    });
+    expect(normalizeStoriesFeed(null)).toEqual({ groups: [], nextCursor: null });
+  });
+
+  it('tolerates caption/mediaKey variants and drops id-less stories', () => {
+    const feed = normalizeStoriesFeed({
+      groups: [
+        {
+          author: { id: 'u3', displayName: 'Aye' },
+          stories: [
+            { id: 's3', type: 'PHOTO', caption: 'Hi', mediaKey: 'k3' },
+            { type: 'TEXT', text: 'no id' },
+          ],
+        },
+      ],
+    });
+    expect(feed.groups[0].stories).toHaveLength(1);
+    expect(feed.groups[0].stories[0].text).toBe('Hi');
+    expect(feed.groups[0].stories[0].photoUrl).toBe('/stories/media/k3');
+    // hasUnviewed derived when the API omits it
+    expect(feed.groups[0].hasUnviewed).toBe(true);
+    expect(storyMediaPath('bare-key')).toBe('/stories/media/bare-key');
+    expect(storyMediaPath('https://img.example/a.jpg')).toBe('https://img.example/a.jpg');
+    expect(isProtectedPhotoPath('/stories/media/key2')).toBe(true);
+  });
+
+  it('normalizes viewers, reaction and admin stats defensively', () => {
+    expect(
+      normalizeStoryViewers({
+        viewCount: 2,
+        viewers: [
+          {
+            id: 'u2',
+            displayName: 'Thiri',
+            photoUrl: null,
+            viewedAt: '2026-12-15T02:00:00Z',
+            reacted: true,
+          },
+          { displayName: 'No id' },
+        ],
+      }),
+    ).toEqual({
+      viewCount: 2,
+      viewers: [
+        {
+          id: 'u2',
+          displayName: 'Thiri',
+          photoUrl: null,
+          viewedAt: '2026-12-15T02:00:00Z',
+          reacted: true,
+        },
+      ],
+    });
+    expect(normalizeStoryReaction({ reacted: true, reactionCount: 4 })).toEqual({
+      reacted: true,
+      reactionCount: 4,
+    });
+    expect(normalizeStoriesStats({})).toEqual({
+      active: null,
+      today: null,
+      total: null,
+      photo: null,
+      text: null,
+      views: null,
+      reactions: null,
+      authors: null,
+      reports: null,
+    });
+    expect(
+      normalizeStoriesStats({
+        activeStories: 5,
+        storiesToday: 7,
+        totalViews: 42,
+        uniqueAuthors: 3,
+      }),
+    ).toMatchObject({ active: 5, today: 7, views: 42, authors: 3 });
+  });
+
+  it('storyTimeLabel buckets minutes/hours', () => {
+    const tr = (key: string) => t('en', key);
+    const now = Date.parse('2026-12-15T12:00:00Z');
+    expect(storyTimeLabel(tr, '2026-12-15T11:59:30Z', now)).toBe('Just now');
+    expect(storyTimeLabel(tr, '2026-12-15T11:30:00Z', now)).toBe('30m ago');
+    expect(storyTimeLabel(tr, '2026-12-15T09:00:00Z', now)).toBe('3h ago');
+    expect(storyTimeLabel(tr, null, now)).toBe('');
+    expect(STORY_VIEW_MS).toBe(5000);
+    expect(STORY_BG_COLORS.length).toBeGreaterThanOrEqual(6);
+  });
+
+  it('client hits every contract path/body with bearer auth', async () => {
+    const calls: { url: string; method: string; body: unknown; auth?: string }[] = [];
+    const fetchFn = vi.fn(async (url: string, init: RequestInit = {}) => {
+      calls.push({
+        url,
+        method: init.method ?? 'GET',
+        body: init.body ? JSON.parse(init.body as string) : undefined,
+        auth: (init.headers as Record<string, string> | undefined)?.authorization,
+      });
+      if (url.endsWith('/auth/telegram')) {
+        return json(200, {
+          user: { id: 'u1', email: null, role: 'USER', emailVerified: null },
+          tokens: { accessToken: 'acc', refreshToken: 'ref' },
+        });
+      }
+      if (url.includes('/stories/feed')) return json(200, FEED);
+      if (url.endsWith('/stories') && init.method === 'POST') {
+        return json(201, { story: FEED.groups[0].stories[0] });
+      }
+      if (url.endsWith('/react')) return json(200, { reacted: true, reactionCount: 3 });
+      if (url.endsWith('/viewers')) return json(200, { viewCount: 1, viewers: [] });
+      if (url.endsWith('/admin/stories/stats')) return json(200, { activeStories: 5 });
+      return json(200, {});
+    });
+    const api = new ApiClient('https://api.example', fetchFn as never, fakeStorage());
+    await api.telegramLogin('init-data');
+
+    expect((await api.storiesFeed()).groups).toHaveLength(2);
+    await api.storiesFeed('cursor-2');
+    const created = await api.createStory({ type: 'TEXT', text: 'Hi', bgColor: '#ff4d8d' });
+    expect(created?.id).toBe('s1');
+    const file = new Blob([new Uint8Array([104, 105])], { type: 'image/png' });
+    await api.createPhotoStory(file, 'Caption');
+    await api.viewStory('s2');
+    expect(await api.reactStory('s2')).toEqual({ reacted: true, reactionCount: 3 });
+    expect((await api.storyViewers('s1')).viewCount).toBe(1);
+    await api.reportStory('s2', 'spam');
+    await api.deleteStory('s1');
+    expect((await api.adminStoriesStats()).active).toBe(5);
+
+    const byPath = calls
+      .slice(1)
+      .map((c) => `${c.method} ${c.url.replace('https://api.example', '')}`);
+    expect(byPath).toEqual([
+      'GET /stories/feed',
+      'GET /stories/feed?cursor=cursor-2',
+      'POST /stories',
+      'POST /stories',
+      'POST /stories/s2/view',
+      'POST /stories/s2/react',
+      'GET /stories/s1/viewers',
+      'POST /stories/s2/report',
+      'DELETE /stories/s1',
+      'GET /admin/stories/stats',
+    ]);
+    expect(calls[3].body).toEqual({ type: 'TEXT', text: 'Hi', bgColor: '#ff4d8d' });
+    expect(calls[4].body).toEqual({ type: 'PHOTO', imageBase64: 'aGk=', caption: 'Caption' });
+    expect(calls[8].body).toEqual({ reason: 'spam' });
+    expect(
+      calls.slice(1).every((c) => c.auth === calls[1].auth && c.auth?.startsWith('Bearer ')),
+    ).toBe(true);
+  });
+
+  it('story media resolves via auth blob fetch, cached', async () => {
+    const createObjectURL = vi.fn(() => 'blob:story-media');
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() }));
+    try {
+      let mediaCalls = 0;
+      const fetchFn = vi.fn(async (url: string) => {
+        if (url.endsWith('/auth/telegram')) {
+          return json(200, {
+            user: { id: 'u1', email: null, role: 'USER', emailVerified: null },
+            tokens: { accessToken: 'acc', refreshToken: 'ref' },
+          });
+        }
+        mediaCalls++;
+        return new Response(new Blob(['jpeg'], { type: 'image/jpeg' }), { status: 200 });
+      });
+      const api = new ApiClient('https://api.example', fetchFn as never, fakeStorage());
+      await api.telegramLogin('init-data');
+      expect(await api.resolvePhotoSrc('/stories/media/key2')).toBe('blob:story-media');
+      expect(await api.resolvePhotoSrc('/stories/media/key2')).toBe('blob:story-media');
+      expect(mediaCalls).toBe(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('stories.* strings exist in Myanmar and English with key parity', () => {
+    const keys = (locale: 'en' | 'my') =>
+      Object.keys(catalogs[locale])
+        .filter((k) => k.startsWith('stories.'))
+        .sort();
+    expect(keys('en').length).toBeGreaterThanOrEqual(60);
+    expect(keys('my')).toEqual(keys('en'));
+    for (const key of keys('en')) {
+      expect(t('en', key).trim(), key).not.toBe('');
+      expect(t('my', key).trim(), key).not.toBe('');
+    }
+    expect(t('en', 'stories.uploading')).toContain('{percent}');
+    expect(t('en', 'stories.views')).toContain('{count}');
+    expect(t('my', 'stories.addStory')).not.toBe(t('en', 'stories.addStory'));
   });
 });

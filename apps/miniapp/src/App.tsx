@@ -36,6 +36,7 @@ import {
   ProfileCompletionBanner,
 } from './Growth';
 import { DailyPicksView } from './DailyPicks';
+import { StoriesRow } from './Stories';
 import { usePhotoSrc } from './photo';
 
 type View =
@@ -459,6 +460,7 @@ function DiscoverView({
   return (
     <section className="view">
       <AnnouncementBanner api={api} locale={locale} />
+      <StoriesRow api={api} locale={locale} notify={notify} goProfile={goProfile} />
       <ProfileCompletionBanner api={api} locale={locale} onEdit={goProfile} />
       <div className="view-head">
         <div>

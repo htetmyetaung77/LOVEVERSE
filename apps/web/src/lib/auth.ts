@@ -317,12 +317,244 @@ export async function fileToBase64(file: Pick<Blob, 'arrayBuffer'>): Promise<str
  * External http(s)/data/blob URLs are used directly.
  */
 export function isProtectedPhotoPath(path: string | null | undefined): boolean {
-  return typeof path === 'string' && /^\/?profile\/photos\//.test(path.trim());
+  return typeof path === 'string' && /^\/?(profile\/photos|stories\/media)\//.test(path.trim());
 }
 
 /** True for values an <img> can load as-is (external URL, data:, blob:). */
 export function isDirectPhotoSrc(path: string | null | undefined): boolean {
   return typeof path === 'string' && /^(https?:|data:|blob:)/i.test(path.trim());
+}
+
+// ---- Stories (24h photo/text; contract shapes normalized defensively) ----
+
+/** Accept the object itself or a wrapped {<key>|data: {...}} payload. */
+function unwrapStory(payload: unknown, ...keys: string[]): Raw {
+  const rec = asRecord(payload);
+  for (const key of [...keys, 'data']) {
+    const inner = rec[key];
+    if (inner && typeof inner === 'object' && !Array.isArray(inner)) return inner as Raw;
+  }
+  return rec;
+}
+
+/** Accept a bare array or a wrapped {<key>|items|data: [...]} payload. */
+function asArrayStory(payload: unknown, ...keys: string[]): unknown[] {
+  if (Array.isArray(payload)) return payload;
+  const rec = asRecord(payload);
+  for (const key of [...keys, 'items', 'data', 'results']) {
+    if (Array.isArray(rec[key])) return rec[key] as unknown[];
+  }
+  return [];
+}
+
+export type StoryType = 'PHOTO' | 'TEXT';
+
+export interface StoryAuthor {
+  id: string;
+  displayName: string | null;
+  photoUrl: string | null;
+}
+
+export interface Story {
+  id: string;
+  type: StoryType;
+  /** Text-story body, or the photo caption (API may send it as `caption`). */
+  text: string | null;
+  bgColor: string | null;
+  /** `/stories/media/<key>` (auth blob), external URL, or null for TEXT. */
+  photoUrl: string | null;
+  createdAt: string | null;
+  expiresAt: string | null;
+  viewCount: number;
+  reactionCount: number;
+  reactedByMe: boolean;
+  viewedByMe: boolean;
+  author: StoryAuthor;
+}
+
+export interface StoryGroup {
+  author: StoryAuthor;
+  isOwn: boolean;
+  hasUnviewed: boolean;
+  stories: Story[];
+}
+
+export interface StoriesFeed {
+  groups: StoryGroup[];
+  nextCursor: string | null;
+}
+
+export type CreateStoryInput =
+  | { type: 'PHOTO'; imageBase64: string; caption?: string }
+  | { type: 'TEXT'; text: string; bgColor: string };
+
+export interface StoryReactionResult {
+  reacted: boolean;
+  reactionCount: number;
+}
+
+export interface StoryViewer {
+  id: string;
+  displayName: string | null;
+  photoUrl: string | null;
+  viewedAt: string | null;
+  reacted: boolean;
+}
+
+export interface StoryViewers {
+  viewCount: number;
+  viewers: StoryViewer[];
+}
+
+const asBool = (v: unknown): boolean => v === true || v === 'true';
+const asCountNum = (v: unknown): number =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : 0;
+
+export function normalizeStoryAuthor(v: unknown): StoryAuthor {
+  const r = asRecord(v);
+  const photos = asStringArray(r.photos);
+  return {
+    id: asString(r.id) ?? asString(r.userId) ?? '',
+    displayName: asString(r.displayName),
+    photoUrl: asString(r.photoUrl) ?? photos[0] ?? null,
+  };
+}
+
+/** Bare media key -> auth path; paths/URLs pass through unchanged. */
+export function storyMediaPath(photoUrl: string | null, mediaKey?: unknown): string | null {
+  const key = asString(mediaKey);
+  if (key && !photoUrl) return `/stories/media/${key.replace(/^\//, '')}`;
+  if (!photoUrl) return null;
+  const value = photoUrl.trim();
+  if (!value.includes('/') && !isDirectPhotoSrc(value)) return `/stories/media/${value}`;
+  return value;
+}
+
+export function normalizeStory(v: unknown, fallbackAuthor?: StoryAuthor): Story | null {
+  const r = asRecord(v);
+  const id = asString(r.id) ?? asString(r.storyId) ?? '';
+  if (!id) return null;
+  const rawType = typeof r.type === 'string' ? r.type.trim().toUpperCase() : '';
+  const photoUrl = storyMediaPath(
+    asString(r.photoUrl) ?? asString(r.imageUrl) ?? asString(r.mediaUrl),
+    r.mediaKey ?? r.photoKey ?? r.key,
+  );
+  const type: StoryType =
+    rawType === 'TEXT' || (!photoUrl && rawType !== 'PHOTO') ? 'TEXT' : 'PHOTO';
+  const author = r.author
+    ? normalizeStoryAuthor(r.author)
+    : (fallbackAuthor ?? normalizeStoryAuthor(null));
+  return {
+    id,
+    type,
+    text: typeof r.text === 'string' && r.text.trim() ? r.text : asString(r.caption),
+    bgColor: asString(r.bgColor) ?? asString(r.backgroundColor),
+    photoUrl: type === 'PHOTO' ? photoUrl : null,
+    createdAt: asString(r.createdAt),
+    expiresAt: asString(r.expiresAt),
+    viewCount: asCountNum(r.viewCount ?? r.views),
+    reactionCount: asCountNum(r.reactionCount ?? r.reactions),
+    reactedByMe: asBool(r.reactedByMe ?? r.reacted),
+    viewedByMe: asBool(r.viewedByMe ?? r.viewed),
+    author,
+  };
+}
+
+/** GET /stories/feed -> {groups:[{author,isOwn,hasUnviewed,stories}],nextCursor}. */
+export function normalizeStoriesFeed(payload: unknown): StoriesFeed {
+  const r = unwrapStory(payload, 'feed');
+  const groups = asArrayStory(r.groups ?? payload, 'groups')
+    .map((item): StoryGroup | null => {
+      const g = asRecord(item);
+      const author = normalizeStoryAuthor(g.author ?? g.user ?? g);
+      const stories = asArrayStory(g.stories, 'stories')
+        .map((s) => normalizeStory(s, author))
+        .filter((s): s is Story => s !== null);
+      if (!author.id && stories.length === 0) return null;
+      const isOwn = asBool(g.isOwn ?? g.own ?? g.mine);
+      return {
+        author: author.id ? author : (stories[0]?.author ?? author),
+        isOwn,
+        hasUnviewed:
+          g.hasUnviewed !== undefined
+            ? asBool(g.hasUnviewed)
+            : !isOwn && stories.some((s) => !s.viewedByMe),
+        stories,
+      };
+    })
+    .filter((g): g is StoryGroup => g !== null);
+  return { groups, nextCursor: asString(r.nextCursor) ?? asString(r.cursor) };
+}
+
+/** POST /stories response: the created story (bare or wrapped), else null. */
+export function normalizeCreatedStory(payload: unknown): Story | null {
+  return normalizeStory(unwrapStory(payload, 'story'));
+}
+
+/** POST /stories/:id/react -> {reacted, reactionCount}. */
+export function normalizeStoryReaction(payload: unknown): StoryReactionResult {
+  const r = unwrapStory(payload, 'reaction', 'story');
+  return {
+    reacted: asBool(r.reacted ?? r.reactedByMe),
+    reactionCount: asCountNum(r.reactionCount ?? r.reactions),
+  };
+}
+
+/** GET /stories/:id/viewers -> {viewCount, viewers:[...]}. */
+export function normalizeStoryViewers(payload: unknown): StoryViewers {
+  const r = unwrapStory(payload, 'viewers');
+  const viewers = asArrayStory(r.viewers ?? payload, 'viewers')
+    .map((item): StoryViewer | null => {
+      const v = asRecord(item);
+      const user = asRecord(v.user ?? v.viewer);
+      const id = asString(v.id) ?? asString(v.userId) ?? asString(user.id) ?? '';
+      if (!id) return null;
+      return {
+        id,
+        displayName: asString(v.displayName) ?? asString(user.displayName),
+        photoUrl: asString(v.photoUrl) ?? asString(user.photoUrl),
+        viewedAt: asString(v.viewedAt) ?? asString(v.createdAt),
+        reacted: asBool(v.reacted ?? v.reactedByMe),
+      };
+    })
+    .filter((v): v is StoryViewer => v !== null);
+  return {
+    viewCount: typeof r.viewCount === 'number' ? asCountNum(r.viewCount) : viewers.length,
+    viewers,
+  };
+}
+
+/** Text-story background choices offered by the composer. */
+export const STORY_BG_COLORS: readonly string[] = [
+  '#ff4d8d',
+  '#8b5cf6',
+  '#2563eb',
+  '#059669',
+  '#d97706',
+  '#dc2626',
+  '#0f766e',
+  '#1f2937',
+];
+
+export const STORY_TEXT_MAX = 280;
+export const STORY_CAPTION_MAX = 200;
+export const STORY_VIEW_MS = 5000;
+
+/** "Just now / 5m ago / 3h ago" label via stories.time* templates. */
+export function storyTimeLabel(
+  tr: (key: string) => string,
+  iso: string | null,
+  nowMs: number = Date.now(),
+): string {
+  if (!iso) return '';
+  const at = Date.parse(iso);
+  if (Number.isNaN(at)) return '';
+  const mins = Math.max(0, Math.floor((nowMs - at) / 60000));
+  if (mins < 1) return tr('stories.timeNow');
+  if (mins < 60) return tr('stories.timeMinutes').replace('{count}', String(mins));
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return tr('stories.timeHours').replace('{count}', String(hours));
+  return tr('stories.timeDays').replace('{count}', String(Math.floor(hours / 24)));
 }
 
 export interface RegisterInput {
@@ -621,6 +853,68 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
     return normalizeDailyPickActionResult(res, action);
   }
 
+  // ---- Stories ----
+
+  async function storiesFeed(cursor?: string): Promise<StoriesFeed> {
+    const qs = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+    return normalizeStoriesFeed(await authedRequest<unknown>(`/stories/feed${qs}`));
+  }
+
+  /** POST /stories {type:'PHOTO',imageBase64,caption?} | {type:'TEXT',text,bgColor}. */
+  async function createStory(input: CreateStoryInput): Promise<Story | null> {
+    return normalizeCreatedStory(
+      await authedRequest<unknown>('/stories', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    );
+  }
+
+  /** Photo story from a picked file (validated like the profile photo). */
+  async function createPhotoStory(file: Blob, caption?: string): Promise<Story | null> {
+    if (validateProfilePhotoFile(file)) throw new AuthError(400, 'photoInvalid');
+    const imageBase64 = await fileToBase64(file);
+    const trimmed = caption?.trim();
+    return createStory({
+      type: 'PHOTO',
+      imageBase64,
+      ...(trimmed ? { caption: trimmed } : {}),
+    });
+  }
+
+  async function viewStory(id: string): Promise<void> {
+    await authedRequest<unknown>(`/stories/${encodeURIComponent(id)}/view`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  }
+
+  async function reactStory(id: string): Promise<StoryReactionResult> {
+    return normalizeStoryReaction(
+      await authedRequest<unknown>(`/stories/${encodeURIComponent(id)}/react`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      }),
+    );
+  }
+
+  async function deleteStory(id: string): Promise<void> {
+    await authedRequest<unknown>(`/stories/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  async function storyViewers(id: string): Promise<StoryViewers> {
+    return normalizeStoryViewers(
+      await authedRequest<unknown>(`/stories/${encodeURIComponent(id)}/viewers`),
+    );
+  }
+
+  async function reportStory(id: string, reason: string): Promise<void> {
+    await authedRequest<unknown>(`/stories/${encodeURIComponent(id)}/report`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+  }
+
   async function getProfile(): Promise<Profile> {
     return normalizeProfile(await authedRequest<unknown>('/profile/me'));
   }
@@ -722,6 +1016,14 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
     submitFeedback,
     dailyPicks,
     dailyPickAction,
+    storiesFeed,
+    createStory,
+    createPhotoStory,
+    viewStory,
+    reactStory,
+    deleteStory,
+    storyViewers,
+    reportStory,
     getProfile,
     uploadProfilePhoto,
     deleteProfilePhoto,

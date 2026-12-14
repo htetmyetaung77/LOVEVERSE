@@ -60,6 +60,15 @@ enum FeedbackStatus {
   READ
 }
 
+enum StoryType {
+  PHOTO
+  TEXT
+}
+
+enum StoryReactionType {
+  HEART
+}
+
 model User {
   id                    String               @id @default(uuid()) @db.Uuid
   email                 String?              @unique
@@ -95,6 +104,9 @@ model User {
   dailyPicks            DailyPick[]          @relation("DailyPickUser")
   dailyPicksAsCandidate DailyPick[]          @relation("DailyPickCandidate")
   profilePhotos         ProfilePhoto[]
+  stories               Story[]
+  storyViews            StoryView[]
+  storyReactions        StoryReaction[]
 
   @@index([deletedAt])
   @@index([lastActiveAt])
@@ -307,16 +319,22 @@ model Report {
   id         String       @id @default(uuid()) @db.Uuid
   reporterId String       @db.Uuid
   reportedId String       @db.Uuid
+  /// Set when the report targets a specific story (moderation queue).
+  /// SetNull on story hard-delete (expiry cleanup) so the report row
+  /// survives for moderation history.
+  storyId    String?      @db.Uuid
   reason     String       @db.VarChar(100)
   details    String?      @db.VarChar(2000)
   status     ReportStatus @default(OPEN)
   createdAt  DateTime     @default(now())
   reporter   User         @relation("ReportsMade", fields: [reporterId], references: [id], onDelete: Cascade)
   reported   User         @relation("ReportsReceived", fields: [reportedId], references: [id], onDelete: Cascade)
+  story      Story?       @relation(fields: [storyId], references: [id], onDelete: SetNull)
 
   @@index([status, createdAt])
   @@index([reportedId])
   @@index([reporterId])
+  @@index([storyId])
   @@map("reports")
 }
 
@@ -340,22 +358,22 @@ model Feedback {
 /// Row is created lazily from BETA_* env defaults;
 /// once present, the DB row wins over env.
 model BetaSettings {
-  id               Int      @id @default(1)
+  id                   Int      @id @default(1)
   /// 0 = unlimited.
-  maxUsers         Int      @default(0)
-  inviteOnly       Boolean  @default(false)
+  maxUsers             Int      @default(0)
+  inviteOnly           Boolean  @default(false)
   /// false = no new registrations at all (existing users unaffected).
-  registrationOpen Boolean  @default(true)
+  registrationOpen     Boolean  @default(true)
   /// Daily Picks per user per Asia/Yangon day (admin-tunable, 1-20).
-  dailyPicksLimit  Int      @default(5)
+  dailyPicksLimit      Int      @default(5)
   /// Temporary maintenance notice: when true, non-admin users are
   /// blocked in the bot + API (admins bypass). Default OFF.
-  maintenanceMode  Boolean  @default(false)
-  maintenanceMessageMy String @default("🔧 LOVEVERSE Bot ကို လက်ရှိ ပြုပြင်ထိန်းသိမ်းနေပါသည်။\n\nပိုမိုကောင်းမွန်သော ဝန်ဆောင်မှုများ ပေးနိုင်ရန် အဆင့်မြှင့်တင်မှုများ ပြုလုပ်နေပါသည်။ ခဏစောင့်ပေးပါနော်။ ပြန်လည်အသုံးပြုနိုင်သည့်အခါ အသိပေးပါမည်။ ❤️") @db.Text
-  maintenanceMessageEn String @default("🔧 LOVEVERSE Bot is currently under maintenance.\n\nWe're working to improve your experience. Please check back soon. Thank you for your patience! ❤️") @db.Text
-  updatedById      String?  @db.Uuid
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  maintenanceMode      Boolean  @default(false)
+  maintenanceMessageMy String   @default("🔧 LOVEVERSE Bot ကို လက်ရှိ ပြုပြင်ထိန်းသိမ်းနေပါသည်။\n\nပိုမိုကောင်းမွန်သော ဝန်ဆောင်မှုများ ပေးနိုင်ရန် အဆင့်မြှင့်တင်မှုများ ပြုလုပ်နေပါသည်။ ခဏစောင့်ပေးပါနော်။ ပြန်လည်အသုံးပြုနိုင်သည့်အခါ အသိပေးပါမည်။ ❤️") @db.Text
+  maintenanceMessageEn String   @default("🔧 LOVEVERSE Bot is currently under maintenance.\n\nWe're working to improve your experience. Please check back soon. Thank you for your patience! ❤️") @db.Text
+  updatedById          String?  @db.Uuid
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
 
   @@map("beta_settings")
 }
@@ -453,4 +471,66 @@ model ProfilePhoto {
 
   @@index([userId])
   @@map("profile_photos")
+}
+
+/// Ephemeral story (24h). PHOTO stories store metadata-stripped image
+/// bytes in Postgres like ProfilePhoto, served auth-only at
+/// GET /stories/media/:photoKey; TEXT stories store text + an
+/// allowlisted bgColor. `text` holds the caption for PHOTO stories.
+/// Soft-deleted via deletedAt (bytes cleared); expired rows are
+/// hard-deleted by the cleanup job (views/reactions cascade,
+/// reports keep their row with storyId nulled).
+model Story {
+  id          String          @id @default(uuid()) @db.Uuid
+  userId      String          @db.Uuid
+  type        StoryType
+  text        String?         @db.VarChar(280)
+  bgColor     String?         @db.VarChar(32)
+  photoKey    String?         @unique
+  contentType String?
+  sizeBytes   Int?
+  data        Bytes?
+  createdAt   DateTime        @default(now())
+  expiresAt   DateTime
+  deletedAt   DateTime?
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  views       StoryView[]
+  reactions   StoryReaction[]
+  reports     Report[]
+
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+  @@index([deletedAt, expiresAt])
+  @@map("stories")
+}
+
+/// One row per (story, viewer); the author's own views are never recorded.
+model StoryView {
+  id       String   @id @default(uuid()) @db.Uuid
+  storyId  String   @db.Uuid
+  viewerId String   @db.Uuid
+  viewedAt DateTime @default(now())
+  story    Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  viewer   User     @relation(fields: [viewerId], references: [id], onDelete: Cascade)
+
+  @@unique([storyId, viewerId])
+  @@index([storyId, viewedAt])
+  @@index([viewerId])
+  @@map("story_views")
+}
+
+/// One heart per (story, user); POST /stories/:id/react toggles it.
+model StoryReaction {
+  id        String            @id @default(uuid()) @db.Uuid
+  storyId   String            @db.Uuid
+  userId    String            @db.Uuid
+  type      StoryReactionType @default(HEART)
+  createdAt DateTime          @default(now())
+  story     Story             @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([storyId, userId])
+  @@index([storyId, createdAt])
+  @@index([userId])
+  @@map("story_reactions")
 }

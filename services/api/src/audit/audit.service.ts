@@ -11,6 +11,7 @@ export const AUDIT_ACTIONS = {
   ANNOUNCEMENT_UPDATE: 'announcement.update',
   ANNOUNCEMENT_DELETE: 'announcement.delete',
   FEEDBACK_MARK_READ: 'feedback.mark_read',
+  STORY_DELETE: 'story.delete',
 } as const;
 
 /**

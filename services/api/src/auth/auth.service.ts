@@ -363,68 +363,111 @@ export class AuthService {
       },
     });
     if (!user || user.deletedAt) throw new UnauthorizedException('Account is not active');
-    const [swipes, matches, messages, feedback, reports, blocks, successfulReferrals, photos] =
-      await Promise.all([
-        this.prisma.swipe.findMany({
-          where: { swiperId: userId },
-          orderBy: { createdAt: 'asc' },
-          take: LIMIT + 1,
-          select: { targetId: true, action: true, createdAt: true },
-        }),
-        this.prisma.match.findMany({
-          where: { OR: [{ userAId: userId }, { userBId: userId }] },
-          orderBy: { createdAt: 'asc' },
-          take: LIMIT + 1,
-          include: { conversation: { select: { id: true } } },
-        }),
-        this.prisma.message.findMany({
-          where: { senderId: userId },
-          orderBy: { createdAt: 'asc' },
-          take: LIMIT + 1,
-          select: { id: true, conversationId: true, body: true, createdAt: true, readAt: true },
-        }),
-        this.prisma.feedback.findMany({
-          where: { userId },
-          orderBy: { createdAt: 'asc' },
-          take: LIMIT + 1,
-          select: {
-            id: true,
-            rating: true,
-            category: true,
-            message: true,
-            status: true,
-            createdAt: true,
-          },
-        }),
-        this.prisma.report.findMany({
-          where: { reporterId: userId },
-          orderBy: { createdAt: 'asc' },
-          take: LIMIT + 1,
-          select: {
-            id: true,
-            reportedId: true,
-            reason: true,
-            details: true,
-            status: true,
-            createdAt: true,
-          },
-        }),
-        this.prisma.block.findMany({
-          where: { blockerId: userId },
-          orderBy: { createdAt: 'asc' },
-          take: LIMIT + 1,
-          select: { blockedId: true, createdAt: true },
-        }),
-        this.prisma.referralAttribution.count({
-          where: { referralCode: { userId } },
-        }),
-        // Uploaded-photo metadata only — never the image bytes.
-        this.prisma.profilePhoto.findMany({
-          where: { userId },
-          orderBy: { createdAt: 'asc' },
-          select: { storageKey: true, contentType: true, sizeBytes: true, createdAt: true },
-        }),
-      ]);
+    const [
+      swipes,
+      matches,
+      messages,
+      feedback,
+      reports,
+      blocks,
+      successfulReferrals,
+      photos,
+      stories,
+      storyViews,
+      storyReactions,
+    ] = await Promise.all([
+      this.prisma.swipe.findMany({
+        where: { swiperId: userId },
+        orderBy: { createdAt: 'asc' },
+        take: LIMIT + 1,
+        select: { targetId: true, action: true, createdAt: true },
+      }),
+      this.prisma.match.findMany({
+        where: { OR: [{ userAId: userId }, { userBId: userId }] },
+        orderBy: { createdAt: 'asc' },
+        take: LIMIT + 1,
+        include: { conversation: { select: { id: true } } },
+      }),
+      this.prisma.message.findMany({
+        where: { senderId: userId },
+        orderBy: { createdAt: 'asc' },
+        take: LIMIT + 1,
+        select: { id: true, conversationId: true, body: true, createdAt: true, readAt: true },
+      }),
+      this.prisma.feedback.findMany({
+        where: { userId },
+        orderBy: { createdAt: 'asc' },
+        take: LIMIT + 1,
+        select: {
+          id: true,
+          rating: true,
+          category: true,
+          message: true,
+          status: true,
+          createdAt: true,
+        },
+      }),
+      this.prisma.report.findMany({
+        where: { reporterId: userId },
+        orderBy: { createdAt: 'asc' },
+        take: LIMIT + 1,
+        select: {
+          id: true,
+          reportedId: true,
+          storyId: true,
+          reason: true,
+          details: true,
+          status: true,
+          createdAt: true,
+        },
+      }),
+      this.prisma.block.findMany({
+        where: { blockerId: userId },
+        orderBy: { createdAt: 'asc' },
+        take: LIMIT + 1,
+        select: { blockedId: true, createdAt: true },
+      }),
+      this.prisma.referralAttribution.count({
+        where: { referralCode: { userId } },
+      }),
+      // Uploaded-photo metadata only — never the image bytes.
+      this.prisma.profilePhoto.findMany({
+        where: { userId },
+        orderBy: { createdAt: 'asc' },
+        select: { storageKey: true, contentType: true, sizeBytes: true, createdAt: true },
+      }),
+      // Own stories: metadata + counts only — never the image bytes.
+      this.prisma.story.findMany({
+        where: { userId },
+        orderBy: { createdAt: 'asc' },
+        take: LIMIT + 1,
+        select: {
+          id: true,
+          type: true,
+          text: true,
+          bgColor: true,
+          photoKey: true,
+          contentType: true,
+          sizeBytes: true,
+          createdAt: true,
+          expiresAt: true,
+          deletedAt: true,
+          _count: { select: { views: true, reactions: true } },
+        },
+      }),
+      this.prisma.storyView.findMany({
+        where: { viewerId: userId },
+        orderBy: { viewedAt: 'asc' },
+        take: LIMIT + 1,
+        select: { storyId: true, viewedAt: true },
+      }),
+      this.prisma.storyReaction.findMany({
+        where: { userId },
+        orderBy: { createdAt: 'asc' },
+        take: LIMIT + 1,
+        select: { storyId: true, type: true, createdAt: true },
+      }),
+    ]);
     const cap = <T>(rows: T[]) => rows.slice(0, LIMIT);
     const truncated = {
       swipes: swipes.length > LIMIT,
@@ -433,6 +476,9 @@ export class AuthService {
       feedback: feedback.length > LIMIT,
       reportsMade: reports.length > LIMIT,
       blocksMade: blocks.length > LIMIT,
+      stories: stories.length > LIMIT,
+      storyViews: storyViews.length > LIMIT,
+      storyReactions: storyReactions.length > LIMIT,
     };
     return {
       formatVersion: 1,
@@ -497,6 +543,22 @@ export class AuthService {
         referredBy: user.referredBy,
       },
       feedback: cap(feedback),
+      stories: cap(stories).map((story) => ({
+        id: story.id,
+        type: story.type,
+        text: story.text,
+        bgColor: story.bgColor,
+        photoUrl: story.photoKey ? `/stories/media/${story.photoKey}` : null,
+        contentType: story.contentType,
+        sizeBytes: story.sizeBytes,
+        createdAt: story.createdAt,
+        expiresAt: story.expiresAt,
+        deletedAt: story.deletedAt,
+        viewCount: story._count.views,
+        reactionCount: story._count.reactions,
+      })),
+      storyViews: cap(storyViews),
+      storyReactions: cap(storyReactions),
       reportsMade: cap(reports),
       blocksMade: cap(blocks),
       truncated,
@@ -559,6 +621,12 @@ export class AuthService {
       // Anonymization keeps the user row, so the FK cascade never
       // fires: uploaded photo bytes must be deleted explicitly.
       await tx.profilePhoto.deleteMany({ where: { userId } });
+      // Stories likewise: authored stories (bytes included) and the
+      // user's views/reactions on other people's stories are removed.
+      // Reports about those stories survive with storyId nulled.
+      await tx.storyView.deleteMany({ where: { viewerId: userId } });
+      await tx.storyReaction.deleteMany({ where: { userId } });
+      await tx.story.deleteMany({ where: { userId } });
       await tx.profile.deleteMany({ where: { userId } });
       await tx.preferences.deleteMany({ where: { userId } });
       await tx.privacySettings.deleteMany({ where: { userId } });

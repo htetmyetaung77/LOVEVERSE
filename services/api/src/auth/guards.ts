@@ -16,6 +16,8 @@ export interface AuthenticatedUser {
   email: string | null;
   role: string;
   onboardingCompleted: boolean;
+  /** Only set by StoriesAuthGuard (banned users reach POST /stories for a 403). */
+  isBanned?: boolean;
 }
 export const ROLES_KEY = 'roles';
 export const Roles = (...roles: string[]) => SetMetadata(ROLES_KEY, roles);

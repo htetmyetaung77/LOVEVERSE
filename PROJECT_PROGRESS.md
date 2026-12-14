@@ -129,3 +129,9 @@ Updated: 2026-12-13
 - Backend: profile/discover/swipes/matches/conversations/messages/blocks/reports + admin stats/users/ban/reports; ADMIN_TELEGRAM_IDS auto-promote.
 - MiniApp: Discover swipe cards, Matches, Chat (3s polling), Profile edit + completion, language switch, Premium placeholder (10,000/20,000 MMK, free beta), report/block.
 - Tests: API 36/36, MiniApp 13/13; build/typecheck/lint pass all packages. No fake seed users.
+
+## Beta Onboarding & Growth — Backend (2026-12-14)
+- Migration 20261214210000_beta_growth (additive): User.onboardingCompletedAt, ReferralCode clicks/shares, Feedback model.
+- APIs: /growth/invite (+share/click), /growth/referrals, /growth/onboarding/complete, /growth/feedback, /growth/admin/feedback (+read), /growth/admin/beta-stats; referral attribution on new telegram/email registration (self/duplicate prevented, no cash rewards); bot /start ref_CODE records click.
+- Tests: API 41/41 (6 suites, growth 5 new); prisma validate/generate, build, typecheck, lint pass.
+- MiniApp growth UI (invite dashboard, onboarding flow, feedback, admin beta view) NOT yet implemented — pending.

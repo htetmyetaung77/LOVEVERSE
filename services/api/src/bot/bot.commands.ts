@@ -14,6 +14,8 @@ export interface BotDeps {
   findProfile(telegramId: bigint): Promise<BotProfileSummary | null>;
   /** HTTPS Mini App URL; button is omitted when unset/invalid. */
   webAppUrl?: string;
+  /** Record an invite click for a `/start ref_<CODE>` payload. */
+  recordReferralClick?(code: string): Promise<void>;
 }
 
 const localeOf = (ctx: Context): Locale =>
@@ -33,6 +35,13 @@ function openAppKeyboard(webAppUrl?: string): InlineKeyboard | undefined {
 export function registerCommands(bot: Bot, deps: BotDeps): void {
   bot.command('start', async (ctx) => {
     const locale = localeOf(ctx);
+    // Deep link t.me/<bot>?start=ref_<CODE>: count the invite click.
+    // Attribution itself happens at registration (referralCode), so a
+    // failure here must never break the welcome reply.
+    const payload = typeof ctx.match === 'string' ? ctx.match.trim() : '';
+    if (/^ref_/i.test(payload) && deps.recordReferralClick) {
+      await deps.recordReferralClick(payload).catch(() => undefined);
+    }
     await ctx.reply(t(locale, 'bot.welcome'), {
       reply_markup: openAppKeyboard(deps.webAppUrl),
     });

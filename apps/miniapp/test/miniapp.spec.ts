@@ -8,10 +8,20 @@ import {
   normalizeConversations,
   normalizeDiscover,
   normalizeMatches,
+  normalizeAdminFeedback,
+  normalizeBetaStats,
+  normalizeInvite,
   normalizeMessages,
   normalizeProfile,
+  normalizeReferrals,
 } from '../src/api';
-import { initTelegram, telegramLanguage, type TelegramWebApp } from '../src/telegram';
+import {
+  initTelegram,
+  referralCodeFromStartParam,
+  telegramLanguage,
+  telegramStartParam,
+  type TelegramWebApp,
+} from '../src/telegram';
 
 function fakeStorage() {
   const map = new Map<string, string>();
@@ -318,5 +328,207 @@ describe('Phase 5 i18n', () => {
       expect(t('my', key)).not.toBe(t('en', key));
     }
     expect(t('en', 'app.premium.betaNote')).toContain('free beta');
+  });
+});
+
+describe('Beta growth API methods (mocked fetch)', () => {
+  function recordingApi(handler: (url: string, init: RequestInit) => Response) {
+    const calls: { url: string; method: string; body: unknown }[] = [];
+    const fetchFn = vi.fn(async (url: string, init: RequestInit = {}) => {
+      calls.push({
+        url,
+        method: init.method ?? 'GET',
+        body: init.body ? JSON.parse(init.body as string) : undefined,
+      });
+      return handler(url, init);
+    });
+    return { api: new ApiClient('https://api.example', fetchFn as never, fakeStorage()), calls };
+  }
+
+  it('telegramLogin passes referralCode and surfaces onboardingCompleted', async () => {
+    const { api, calls } = recordingApi(() =>
+      json(200, {
+        user: {
+          id: 'u1',
+          email: null,
+          role: 'USER',
+          emailVerified: null,
+          onboardingCompleted: false,
+        },
+        tokens: { accessToken: 'acc', refreshToken: 'ref' },
+      }),
+    );
+    const user = await api.telegramLogin('init-data', undefined, 'ref_ABC123');
+    expect(user.onboardingCompleted).toBe(false);
+    expect(calls[0]).toMatchObject({
+      url: 'https://api.example/auth/telegram',
+      method: 'POST',
+      body: { initData: 'init-data', referralCode: 'ref_ABC123' },
+    });
+    await api.telegramLogin('init-data');
+    expect(calls[1].body).toEqual({ initData: 'init-data' });
+  });
+
+  it('invite, share, referrals and onboarding hit growth endpoints', async () => {
+    const { api, calls } = recordingApi((url) => {
+      if (url.endsWith('/growth/invite/share')) {
+        return json(200, {
+          code: 'ABC123',
+          link: 'https://t.me/loveverse_app_bot?startapp=ref_ABC123',
+          clicks: 4,
+          shares: 3,
+          successfulRegistrations: 1,
+        });
+      }
+      if (url.endsWith('/growth/invite')) {
+        return json(200, {
+          code: 'ABC123',
+          link: 'https://t.me/loveverse_app_bot?startapp=ref_ABC123',
+          clicks: 4,
+          shares: 2,
+          successfulRegistrations: 1,
+        });
+      }
+      if (url.endsWith('/growth/referrals')) {
+        return json(200, {
+          invitesSent: 2,
+          clicks: 4,
+          successfulRegistrations: 1,
+          conversionRate: 0.25,
+          history: [
+            { id: 'r1', displayName: 'Thiri', status: 'registered', createdAt: '2026-12-14' },
+          ],
+        });
+      }
+      return json(200, { onboardingCompleted: true, onboardingCompletedAt: '2026-12-14' });
+    });
+    expect((await api.invite()).link).toContain('startapp=ref_ABC123');
+    expect((await api.recordInviteShare()).shares).toBe(3);
+    const refs = await api.referrals();
+    expect(refs).toMatchObject({ invitesSent: 2, clicks: 4, conversionRate: 0.25 });
+    expect(refs.history[0].displayName).toBe('Thiri');
+    expect(await api.completeOnboarding()).toBe(true);
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      'GET https://api.example/growth/invite',
+      'POST https://api.example/growth/invite/share',
+      'GET https://api.example/growth/referrals',
+      'POST https://api.example/growth/onboarding/complete',
+    ]);
+  });
+
+  it('feedback submit trims message and omits empty rating', async () => {
+    const { api, calls } = recordingApi(() =>
+      json(201, {
+        feedback: {
+          id: 'f1',
+          rating: 5,
+          category: 'bug',
+          message: 'chat lag',
+          status: 'NEW',
+          createdAt: '2026-12-14',
+        },
+      }),
+    );
+    const sent = await api.submitFeedback({ rating: 5, category: 'bug', message: '  chat lag  ' });
+    expect(sent).toMatchObject({ id: 'f1', rating: 5, status: 'NEW' });
+    expect(calls[0]).toMatchObject({
+      url: 'https://api.example/growth/feedback',
+      method: 'POST',
+      body: { rating: 5, category: 'bug', message: 'chat lag' },
+    });
+    await api.submitFeedback({ category: 'general', message: 'hi' });
+    expect(calls[1].body).toEqual({ category: 'general', message: 'hi' });
+  });
+
+  it('admin feedback, mark-read and beta stats use admin endpoints', async () => {
+    const { api, calls } = recordingApi((url) => {
+      if (url.endsWith('/growth/admin/beta-stats')) {
+        return json(200, {
+          totalUsers: 120,
+          dau: 30,
+          wau: 80,
+          profileCompletionRate: 62.5,
+          inviteConversion: 0.2,
+          totalClicks: 50,
+          totalShares: 40,
+          successfulReferrals: 10,
+          reportsOpen: 2,
+          feedbackNew: 3,
+          feedbackTotal: 9,
+        });
+      }
+      if (url.includes('/read')) {
+        return json(200, {
+          feedback: { id: 'f 1', category: 'general', message: 'hi', status: 'READ' },
+        });
+      }
+      return json(200, {
+        feedback: [
+          {
+            id: 'f1',
+            displayName: 'Aung',
+            rating: 4,
+            category: 'feature',
+            message: 'dark mode',
+            status: 'NEW',
+            createdAt: '2026-12-14',
+          },
+        ],
+        summary: { total: 9, new: 3, read: 6, averageRating: 4.2, ratingsCount: 5 },
+      });
+    });
+    const admin = await api.adminFeedback();
+    expect(admin.feedback[0]).toMatchObject({ displayName: 'Aung', status: 'NEW' });
+    expect(admin.summary).toMatchObject({ total: 9, new: 3, averageRating: 4.2 });
+    expect((await api.markFeedbackRead('f 1')).status).toBe('READ');
+    expect(calls.at(-1)?.url).toBe('https://api.example/growth/admin/feedback/f%201/read');
+    const stats = await api.adminBetaStats();
+    expect(stats).toMatchObject({ totalUsers: 120, dau: 30, wau: 80, reportsOpen: 2 });
+  });
+
+  it('growth normalizers default missing numbers and drop id-less rows', () => {
+    expect(normalizeInvite({ code: 'X' })).toMatchObject({ code: 'X', clicks: 0, shares: 0 });
+    expect(normalizeReferrals({ history: [{ displayName: 'no id' }] }).history).toEqual([]);
+    expect(normalizeAdminFeedback({}).summary.averageRating).toBeNull();
+    expect(normalizeBetaStats(null).totalUsers).toBe(0);
+  });
+
+  it('start_param referral extraction accepts only ref_CODE', () => {
+    const webApp = {
+      initDataUnsafe: { start_param: 'ref_ABC123' },
+    } as unknown as TelegramWebApp;
+    expect(telegramStartParam(webApp)).toBe('ref_ABC123');
+    expect(referralCodeFromStartParam('ref_ABC123')).toBe('ref_ABC123');
+    expect(referralCodeFromStartParam('campaign_x')).toBeNull();
+    expect(referralCodeFromStartParam('ref_')).toBeNull();
+    expect(referralCodeFromStartParam(null)).toBeNull();
+    expect(telegramStartParam(null)).toBeNull();
+  });
+
+  it('growth UI strings exist in Myanmar and English', () => {
+    const keys = [
+      'app.nav.invite',
+      'app.onboard.welcome.title',
+      'app.onboard.discover.body',
+      'app.onboard.match.body',
+      'app.onboard.safety.body',
+      'app.onboard.profile.body',
+      'app.onboard.ageNote',
+      'app.invite.title',
+      'app.invite.share',
+      'app.invite.history',
+      'app.invite.noCash',
+      'app.feedback.title',
+      'app.feedback.successTitle',
+      'app.admin.title',
+      'app.admin.totalUsers',
+      'app.admin.markRead',
+    ];
+    for (const key of keys) {
+      expect(t('en', key), key).not.toBe(key);
+      expect(t('my', key), key).not.toBe(key);
+      expect(t('my', key), key).not.toBe(t('en', key));
+    }
+    expect(t('en', 'app.onboard.ageNote')).toContain('18');
   });
 });

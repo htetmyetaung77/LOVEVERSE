@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
 import { randomBytes } from 'crypto';
 import { isAdult } from '@loveverse/shared';
+import { attributeReferral } from '../growth/referral-code';
 import { PrismaService } from '../prisma/prisma.service';
 import { GoogleAuthService } from './google.service';
 import { MailerService } from './mailer.service';
@@ -83,6 +84,7 @@ export class AuthService {
     dateOfBirth: string,
     displayName?: string,
     meta?: Meta,
+    referralCode?: string,
   ) {
     const email = emailRaw.trim().toLowerCase();
     const dob = this.assertAdult(dateOfBirth);
@@ -94,12 +96,14 @@ export class AuthService {
         email,
         passwordHash,
         dateOfBirth: dob,
+        lastActiveAt: new Date(),
         authProviders: { create: { provider: 'EMAIL', providerUserId: email } },
         preferences: { create: {} },
         privacy: { create: {} },
         ...(displayName ? { profile: { create: { displayName } } } : {}),
       },
     });
+    await attributeReferral(this.prisma, user.id, referralCode, 'email_register');
     const raw = await this.createVerificationToken(user.id, 'email_verify', 24 * 3600 * 1000);
     await this.mailer.sendVerificationEmail(email, raw);
     return { user: publicUser(user), tokens: await this.tokens.issue(user, meta) };
@@ -180,6 +184,7 @@ export class AuthService {
         email: profile.emailVerified ? profile.email : undefined,
         emailVerified: profile.emailVerified ? new Date() : undefined,
         dateOfBirth: dob,
+        lastActiveAt: new Date(),
         authProviders: { create: { provider: 'GOOGLE', providerUserId: profile.sub } },
         preferences: { create: {} },
         privacy: { create: {} },
@@ -189,7 +194,7 @@ export class AuthService {
     return { user: publicUser(user), tokens: await this.tokens.issue(user, meta) };
   }
 
-  async telegramLogin(initData: string, dateOfBirth?: string, meta?: Meta) {
+  async telegramLogin(initData: string, dateOfBirth?: string, meta?: Meta, referralCode?: string) {
     const profile = this.telegram.verifyInitData(initData);
     const providerUserId = String(profile.id);
     const linked = await this.prisma.authProvider.findUnique({
@@ -218,6 +223,7 @@ export class AuthService {
     const user = await this.prisma.user.create({
       data: {
         dateOfBirth: dob,
+        lastActiveAt: new Date(),
         ...(this.isAdminTelegramId(profile.id) ? { role: 'ADMIN' as const } : {}),
         authProviders: { create: { provider: 'TELEGRAM', providerUserId } },
         telegram: { create: { telegramId: BigInt(profile.id), username: profile.username } },
@@ -226,7 +232,26 @@ export class AuthService {
         profile: { create: { displayName } },
       },
     });
+    // New users only: existing accounts (linked branch above) never
+    // get (re-)attributed, which also blocks self/duplicate referral.
+    await attributeReferral(this.prisma, user.id, referralCode, 'telegram_register');
     return { user: publicUser(user), tokens: await this.tokens.issue(user, meta) };
+  }
+
+  /** Current user for /auth/me; refreshes lastActiveAt (DAU/WAU). */
+  async me(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || user.deletedAt || user.isBanned) {
+      throw new UnauthorizedException('Account is not active');
+    }
+    const staleBefore = Date.now() - 5 * 60 * 1000;
+    if (!user.lastActiveAt || user.lastActiveAt.getTime() < staleBefore) {
+      await this.prisma.user.update({
+        where: { id: user.id },
+        data: { lastActiveAt: new Date() },
+      });
+    }
+    return { user: publicUser(user) };
   }
 
   private async finishExternalLogin(
@@ -237,6 +262,7 @@ export class AuthService {
       emailVerified: Date | null;
       deletedAt: Date | null;
       isBanned: boolean;
+      onboardingCompletedAt?: Date | null;
     },
     meta?: Meta,
   ) {
@@ -252,11 +278,14 @@ export function publicUser(user: {
   email: string | null;
   role: string;
   emailVerified: Date | null;
+  onboardingCompletedAt?: Date | null;
 }) {
   return {
     id: user.id,
     email: user.email,
     role: user.role,
     emailVerified: Boolean(user.emailVerified),
+    onboardingCompleted: Boolean(user.onboardingCompletedAt),
+    onboardingCompletedAt: user.onboardingCompletedAt ?? null,
   };
 }

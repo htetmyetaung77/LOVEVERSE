@@ -15,10 +15,17 @@ import {
   type SwipeAction,
   type SwipeResult,
 } from './api';
-import { initTelegram, telegramLanguage } from './telegram';
+import {
+  initTelegram,
+  referralCodeFromStartParam,
+  telegramLanguage,
+  telegramStartParam,
+} from './telegram';
+import { AdminBetaView, FeedbackView, InviteView, OnboardingView } from './Growth';
 
-type View = 'discover' | 'matches' | 'chat' | 'profile' | 'premium';
-type Phase = 'loading' | 'dob' | 'ready' | 'error' | 'no-telegram';
+type View =
+  'discover' | 'matches' | 'chat' | 'profile' | 'premium' | 'invite' | 'feedback' | 'admin';
+type Phase = 'loading' | 'dob' | 'onboarding' | 'ready' | 'error' | 'no-telegram';
 
 const api = new ApiClient(apiBaseUrl());
 const REPORT_REASONS = ['spam', 'harassment', 'fake', 'inappropriate', 'other'] as const;
@@ -975,6 +982,8 @@ function ProfileView({
   switchLocale,
   notify,
   openPremium,
+  openFeedback,
+  openAdmin,
   signOut,
 }: {
   locale: Locale;
@@ -982,6 +991,8 @@ function ProfileView({
   switchLocale: (next: Locale) => void;
   notify: (msg: string) => void;
   openPremium: () => void;
+  openFeedback: () => void;
+  openAdmin: () => void;
   signOut: () => void;
 }) {
   const tr = useCallback((key: string) => t(locale, key), [locale]);
@@ -1263,6 +1274,26 @@ function ProfileView({
         <span aria-hidden="true">›</span>
       </button>
 
+      <button className="card menu-banner" onClick={openFeedback}>
+        <span className="premium-banner-icon">💬</span>
+        <span className="grow left">
+          <strong>{tr('app.feedback.title')}</strong>
+          <span className="muted small block">{tr('app.feedback.subtitle')}</span>
+        </span>
+        <span aria-hidden="true">›</span>
+      </button>
+
+      {(user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN') && (
+        <button className="card menu-banner" onClick={openAdmin}>
+          <span className="premium-banner-icon">📊</span>
+          <span className="grow left">
+            <strong>{tr('app.admin.title')}</strong>
+            <span className="muted small block">{tr('app.admin.subtitle')}</span>
+          </span>
+          <span aria-hidden="true">›</span>
+        </button>
+      )}
+
       <section className="card stack">
         <h3>{tr('app.nav.settings')}</h3>
         <p className="muted small">
@@ -1364,6 +1395,7 @@ export default function App() {
   const [errorKey, setErrorKey] = useState('app.error.generic');
   const [dob, setDob] = useState('');
   const [initData, setInitData] = useState('');
+  const [referralCode, setReferralCode] = useState<string | undefined>(undefined);
   const [toast, setToast] = useState<string | null>(null);
   const [chatTarget, setChatTarget] = useState<{ id: string; other: PublicUser } | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
@@ -1374,12 +1406,12 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), 3500);
   }, []);
 
-  const signIn = useCallback(async (data: string, dateOfBirth?: string) => {
+  const signIn = useCallback(async (data: string, dateOfBirth?: string, referral?: string) => {
     setPhase('loading');
     try {
-      const me = await api.telegramLogin(data, dateOfBirth);
+      const me = await api.telegramLogin(data, dateOfBirth, referral);
       setUser(me);
-      setPhase('ready');
+      setPhase(me.onboardingCompleted === false ? 'onboarding' : 'ready');
     } catch (err) {
       if (err instanceof ApiError && err.status === 400 && /dateOfBirth|18/.test(err.message)) {
         setPhase('dob');
@@ -1401,11 +1433,13 @@ export default function App() {
     const tgLocale = telegramLanguage(webApp);
     if (tgLocale && !localStorage.getItem('loveverse.locale')) setLocale(tgLocale);
     setInitData(data);
+    const referral = referralCodeFromStartParam(telegramStartParam(webApp)) ?? undefined;
+    setReferralCode(referral);
     if (!data) {
       setPhase('no-telegram');
       return;
     }
-    void signIn(data);
+    void signIn(data, undefined, referral);
   }, [signIn]);
 
   const switchLocale = (next: Locale) => {
@@ -1438,7 +1472,10 @@ export default function App() {
           {phase === 'no-telegram' ? t(locale, 'app.openInTelegram') : t(locale, errorKey)}
         </p>
         {phase === 'error' && (
-          <button className="primary" onClick={() => void signIn(initData)}>
+          <button
+            className="primary"
+            onClick={() => void signIn(initData, undefined, referralCode)}
+          >
             {t(locale, 'app.retry')}
           </button>
         )}
@@ -1458,7 +1495,7 @@ export default function App() {
         <button
           className="primary"
           disabled={!dob}
-          onClick={() => void signIn(initData, new Date(dob).toISOString())}
+          onClick={() => void signIn(initData, new Date(dob).toISOString(), referralCode)}
         >
           {t(locale, 'app.dob.submit')}
         </button>
@@ -1466,13 +1503,42 @@ export default function App() {
     );
   }
 
-  const nav: { key: Exclude<View, 'premium'>; icon: string }[] = [
+  if (phase === 'onboarding') {
+    return (
+      <div className="shell">
+        <header className="topbar">
+          <span className="brand">💘 {t(locale, 'app.title')}</span>
+        </header>
+        <main className="content">
+          <OnboardingView
+            api={api}
+            locale={locale}
+            notify={notify}
+            onDone={(goProfile) => {
+              setUser((prev) => (prev ? { ...prev, onboardingCompleted: true } : prev));
+              setView(goProfile ? 'profile' : 'discover');
+              setPhase('ready');
+            }}
+          />
+        </main>
+        {toast && (
+          <div className="toast" role="status">
+            {toast}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const nav: { key: Exclude<View, 'premium' | 'feedback' | 'admin'>; icon: string }[] = [
     { key: 'discover', icon: '🔥' },
     { key: 'matches', icon: '💘' },
     { key: 'chat', icon: '💬' },
+    { key: 'invite', icon: '🎁' },
     { key: 'profile', icon: '👤' },
   ];
-  const navActive = view === 'premium' ? 'profile' : view;
+  const navActive =
+    view === 'premium' || view === 'feedback' || view === 'admin' ? 'profile' : view;
 
   return (
     <div className="shell">
@@ -1525,10 +1591,29 @@ export default function App() {
             switchLocale={switchLocale}
             notify={notify}
             openPremium={() => setView('premium')}
+            openFeedback={() => setView('feedback')}
+            openAdmin={() => setView('admin')}
             signOut={() => void api.logout().then(() => setPhase('no-telegram'))}
           />
         )}
         {view === 'premium' && <PremiumView locale={locale} onBack={() => setView('profile')} />}
+        {view === 'invite' && <InviteView api={api} locale={locale} notify={notify} />}
+        {view === 'feedback' && (
+          <FeedbackView
+            api={api}
+            locale={locale}
+            notify={notify}
+            onBack={() => setView('profile')}
+          />
+        )}
+        {view === 'admin' && (user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN') && (
+          <AdminBetaView
+            api={api}
+            locale={locale}
+            notify={notify}
+            onBack={() => setView('profile')}
+          />
+        )}
       </main>
 
       {toast && (

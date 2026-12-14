@@ -32,7 +32,14 @@ export class AuthController {
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('register')
   register(@Body() dto: RegisterDto, @Req() req: ReqLike) {
-    return this.auth.register(dto.email, dto.password, dto.dateOfBirth, dto.displayName, meta(req));
+    return this.auth.register(
+      dto.email,
+      dto.password,
+      dto.dateOfBirth,
+      dto.displayName,
+      meta(req),
+      dto.referralCode,
+    );
   }
 
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
@@ -101,14 +108,14 @@ export class AuthController {
   @HttpCode(200)
   @Post('telegram')
   telegram(@Body() dto: TelegramAuthDto, @Req() req: ReqLike) {
-    return this.auth.telegramLogin(dto.initData, dto.dateOfBirth, meta(req));
+    return this.auth.telegramLogin(dto.initData, dto.dateOfBirth, meta(req), dto.referralCode);
   }
 
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @Get('me')
   me(@CurrentUser() user: AuthenticatedUser) {
-    return { user };
+    return this.auth.me(user.id);
   }
 
   @ApiBearerAuth()

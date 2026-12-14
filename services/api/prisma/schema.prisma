@@ -40,38 +40,53 @@ enum ReportStatus {
   DISMISSED
 }
 
+enum FeedbackCategory {
+  GENERAL
+  BUG
+  FEATURE
+  OTHER
+}
+
+enum FeedbackStatus {
+  NEW
+  READ
+}
+
 model User {
-  id                 String               @id @default(uuid()) @db.Uuid
-  email              String?              @unique
-  emailVerified      DateTime?
-  passwordHash       String?
-  role               UserRole             @default(USER)
-  dateOfBirth        DateTime             @db.Date
-  isBanned           Boolean              @default(false)
-  lastActiveAt       DateTime?
-  createdAt          DateTime             @default(now())
-  updatedAt          DateTime             @updatedAt
-  deletedAt          DateTime?
-  authProviders      AuthProvider[]
-  sessions           Session[]
-  profile            Profile?
-  preferences        Preferences?
-  privacy            PrivacySettings?
-  telegram           TelegramAccount?
-  referralCodes      ReferralCode[]
-  referredBy         ReferralAttribution? @relation("ReferredUser")
-  verificationTokens VerificationToken[]
-  swipesSent         Swipe[]              @relation("SwipesSent")
-  swipesReceived     Swipe[]              @relation("SwipesReceived")
-  matchesAsA         Match[]              @relation("MatchUserA")
-  matchesAsB         Match[]              @relation("MatchUserB")
-  messagesSent       Message[]            @relation("MessagesSent")
-  blocksMade         Block[]              @relation("BlocksMade")
-  blocksReceived     Block[]              @relation("BlocksReceived")
-  reportsMade        Report[]             @relation("ReportsMade")
-  reportsReceived    Report[]             @relation("ReportsReceived")
+  id                    String               @id @default(uuid()) @db.Uuid
+  email                 String?              @unique
+  emailVerified         DateTime?
+  passwordHash          String?
+  role                  UserRole             @default(USER)
+  dateOfBirth           DateTime             @db.Date
+  isBanned              Boolean              @default(false)
+  lastActiveAt          DateTime?
+  onboardingCompletedAt DateTime?
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+  deletedAt             DateTime?
+  authProviders         AuthProvider[]
+  sessions              Session[]
+  profile               Profile?
+  preferences           Preferences?
+  privacy               PrivacySettings?
+  telegram              TelegramAccount?
+  referralCodes         ReferralCode[]
+  referredBy            ReferralAttribution? @relation("ReferredUser")
+  verificationTokens    VerificationToken[]
+  swipesSent            Swipe[]              @relation("SwipesSent")
+  swipesReceived        Swipe[]              @relation("SwipesReceived")
+  matchesAsA            Match[]              @relation("MatchUserA")
+  matchesAsB            Match[]              @relation("MatchUserB")
+  messagesSent          Message[]            @relation("MessagesSent")
+  blocksMade            Block[]              @relation("BlocksMade")
+  blocksReceived        Block[]              @relation("BlocksReceived")
+  reportsMade           Report[]             @relation("ReportsMade")
+  reportsReceived       Report[]             @relation("ReportsReceived")
+  feedbacks             Feedback[]
 
   @@index([deletedAt])
+  @@index([lastActiveAt])
   @@map("users")
 }
 
@@ -182,6 +197,8 @@ model ReferralCode {
   id           String                @id @default(uuid()) @db.Uuid
   userId       String                @db.Uuid
   code         String                @unique
+  clicks       Int                   @default(0)
+  shares       Int                   @default(0)
   createdAt    DateTime              @default(now())
   user         User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
   attributions ReferralAttribution[]
@@ -290,4 +307,20 @@ model Report {
   @@index([reportedId])
   @@index([reporterId])
   @@map("reports")
+}
+
+model Feedback {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @db.Uuid
+  rating    Int?
+  category  FeedbackCategory @default(GENERAL)
+  message   String           @db.VarChar(1000)
+  status    FeedbackStatus   @default(NEW)
+  createdAt DateTime         @default(now())
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+  @@index([category, createdAt])
+  @@map("user_feedback")
 }

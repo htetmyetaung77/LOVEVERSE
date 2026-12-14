@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { ConfigService } from '@nestjs/config';
 import { Bot } from 'grammy';
 import type { Update } from 'grammy/types';
+import { findReferralCode } from '../growth/referral-code';
 import { PrismaService } from '../prisma/prisma.service';
 import { createBot } from './bot.commands';
 
@@ -46,6 +47,15 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
     if (!token || this.mode === 'off') return null;
     this.bot = createBot(token, {
       webAppUrl: this.config.get<string>('WEBAPP_URL'),
+      recordReferralClick: async (rawCode) => {
+        const code = await findReferralCode(this.prisma, rawCode);
+        if (code) {
+          await this.prisma.referralCode.update({
+            where: { id: code.id },
+            data: { clicks: { increment: 1 } },
+          });
+        }
+      },
       findProfile: async (telegramId) => {
         const account = await this.prisma.telegramAccount.findUnique({
           where: { telegramId },

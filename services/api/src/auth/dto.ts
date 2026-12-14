@@ -5,6 +5,7 @@ export class RegisterDto {
   @IsString() @Length(8, 128) password!: string;
   @IsISO8601() dateOfBirth!: string;
   @IsOptional() @IsString() @MaxLength(80) displayName?: string;
+  @IsOptional() @IsString() @MaxLength(64) referralCode?: string;
 }
 export class LoginDto {
   @IsEmail() email!: string;
@@ -31,4 +32,5 @@ export class GoogleAuthDto {
 export class TelegramAuthDto {
   @IsString() @Length(10, 8192) initData!: string;
   @IsOptional() @IsISO8601() dateOfBirth?: string;
+  @IsOptional() @IsString() @MaxLength(64) referralCode?: string;
 }

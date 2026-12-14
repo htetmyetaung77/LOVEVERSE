@@ -3,6 +3,7 @@ export interface SessionUser {
   email: string | null;
   role: string;
   emailVerified: string | null;
+  onboardingCompleted?: boolean;
 }
 
 export interface Tokens {
@@ -234,6 +235,152 @@ export function normalizeMessages(payload: unknown): Message[] {
     .filter((m) => m.id && m.body);
 }
 
+// ---- Beta growth: invite / referrals / onboarding / feedback / admin ----
+
+export interface InviteInfo {
+  code: string;
+  link: string;
+  clicks: number;
+  shares: number;
+  successfulRegistrations: number;
+}
+
+export interface ReferralEntry {
+  id: string;
+  displayName: string | null;
+  status: string;
+  createdAt: string | null;
+}
+
+export interface ReferralStats {
+  invitesSent: number;
+  clicks: number;
+  successfulRegistrations: number;
+  /** Ratio of registrations per click (0-1). */
+  conversionRate: number;
+  history: ReferralEntry[];
+}
+
+export type FeedbackCategory = 'general' | 'bug' | 'feature' | 'other';
+
+export interface FeedbackItem {
+  id: string;
+  displayName: string | null;
+  rating: number | null;
+  category: string;
+  message: string;
+  status: string;
+  createdAt: string | null;
+}
+
+export interface AdminFeedback {
+  feedback: FeedbackItem[];
+  summary: {
+    total: number;
+    new: number;
+    read: number;
+    averageRating: number | null;
+    ratingsCount: number;
+  };
+}
+
+export interface BetaStats {
+  totalUsers: number;
+  dau: number;
+  wau: number;
+  /** Percent 0-100. */
+  profileCompletionRate: number;
+  /** Ratio of successful referrals per invite click (0-1). */
+  inviteConversion: number;
+  totalClicks: number;
+  totalShares: number;
+  successfulReferrals: number;
+  reportsOpen: number;
+  feedbackNew: number;
+  feedbackTotal: number;
+}
+
+const asNumber = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+export function normalizeInvite(payload: unknown): InviteInfo {
+  const r = unwrap(payload, 'invite');
+  return {
+    code: asString(r.code) ?? '',
+    link: asString(r.link) ?? '',
+    clicks: asNumber(r.clicks),
+    shares: asNumber(r.shares),
+    successfulRegistrations: asNumber(r.successfulRegistrations),
+  };
+}
+
+export function normalizeReferrals(payload: unknown): ReferralStats {
+  const r = unwrap(payload, 'referrals');
+  return {
+    invitesSent: asNumber(r.invitesSent ?? r.shares),
+    clicks: asNumber(r.clicks),
+    successfulRegistrations: asNumber(r.successfulRegistrations),
+    conversionRate: asNumber(r.conversionRate),
+    history: asArray(r.history, 'history')
+      .map((item) => {
+        const e = asRecord(item);
+        return {
+          id: asString(e.id) ?? '',
+          displayName: asString(e.displayName),
+          status: asString(e.status) ?? 'registered',
+          createdAt: asString(e.createdAt),
+        };
+      })
+      .filter((e) => e.id),
+  };
+}
+
+function normalizeFeedbackItem(v: unknown): FeedbackItem {
+  const r = asRecord(v);
+  return {
+    id: asString(r.id) ?? '',
+    displayName: asString(r.displayName),
+    rating: typeof r.rating === 'number' ? r.rating : null,
+    category: asString(r.category) ?? 'general',
+    message: typeof r.message === 'string' ? r.message : '',
+    status: asString(r.status) ?? 'NEW',
+    createdAt: asString(r.createdAt),
+  };
+}
+
+export function normalizeAdminFeedback(payload: unknown): AdminFeedback {
+  const r = asRecord(payload);
+  const summary = asRecord(r.summary);
+  return {
+    feedback: asArray(r.feedback, 'feedback')
+      .map(normalizeFeedbackItem)
+      .filter((f) => f.id),
+    summary: {
+      total: asNumber(summary.total),
+      new: asNumber(summary.new),
+      read: asNumber(summary.read),
+      averageRating: typeof summary.averageRating === 'number' ? summary.averageRating : null,
+      ratingsCount: asNumber(summary.ratingsCount),
+    },
+  };
+}
+
+export function normalizeBetaStats(payload: unknown): BetaStats {
+  const r = unwrap(payload, 'stats');
+  return {
+    totalUsers: asNumber(r.totalUsers),
+    dau: asNumber(r.dau),
+    wau: asNumber(r.wau),
+    profileCompletionRate: asNumber(r.profileCompletionRate),
+    inviteConversion: asNumber(r.inviteConversion),
+    totalClicks: asNumber(r.totalClicks),
+    totalShares: asNumber(r.totalShares),
+    successfulReferrals: asNumber(r.successfulReferrals),
+    reportsOpen: asNumber(r.reportsOpen),
+    feedbackNew: asNumber(r.feedbackNew),
+    feedbackTotal: asNumber(r.feedbackTotal),
+  };
+}
+
 /**
  * Authenticated API client for the M3 auth system.
  * Access token stays in memory; refresh token in sessionStorage
@@ -286,10 +433,18 @@ export class ApiClient {
   }
 
   /** Sign in with Telegram initData (verified server-side). */
-  async telegramLogin(initData: string, dateOfBirth?: string): Promise<SessionUser> {
+  async telegramLogin(
+    initData: string,
+    dateOfBirth?: string,
+    referralCode?: string,
+  ): Promise<SessionUser> {
     const res = await this.request<{ user: SessionUser; tokens: Tokens }>('/auth/telegram', {
       method: 'POST',
-      body: JSON.stringify({ initData, ...(dateOfBirth ? { dateOfBirth } : {}) }),
+      body: JSON.stringify({
+        initData,
+        ...(dateOfBirth ? { dateOfBirth } : {}),
+        ...(referralCode ? { referralCode } : {}),
+      }),
     });
     this.storeTokens(res.tokens);
     return res.user;
@@ -401,6 +556,59 @@ export class ApiClient {
         ...(details?.trim() ? { details: details.trim() } : {}),
       }),
     });
+  }
+
+  // ---- Beta growth ----
+
+  async invite(): Promise<InviteInfo> {
+    return normalizeInvite(await this.request<unknown>('/growth/invite'));
+  }
+
+  async recordInviteShare(): Promise<InviteInfo> {
+    return normalizeInvite(await this.request<unknown>('/growth/invite/share', { method: 'POST' }));
+  }
+
+  async referrals(): Promise<ReferralStats> {
+    return normalizeReferrals(await this.request<unknown>('/growth/referrals'));
+  }
+
+  async completeOnboarding(): Promise<boolean> {
+    const r = unwrap(
+      await this.request<unknown>('/growth/onboarding/complete', { method: 'POST' }),
+    );
+    return r.onboardingCompleted === true;
+  }
+
+  async submitFeedback(input: {
+    rating?: number;
+    category: FeedbackCategory;
+    message: string;
+  }): Promise<FeedbackItem> {
+    const res = await this.request<unknown>('/growth/feedback', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...(input.rating ? { rating: input.rating } : {}),
+        category: input.category,
+        message: input.message.trim(),
+      }),
+    });
+    return normalizeFeedbackItem(unwrap(res, 'feedback'));
+  }
+
+  async adminFeedback(): Promise<AdminFeedback> {
+    return normalizeAdminFeedback(await this.request<unknown>('/growth/admin/feedback'));
+  }
+
+  async markFeedbackRead(id: string): Promise<FeedbackItem> {
+    const res = await this.request<unknown>(
+      `/growth/admin/feedback/${encodeURIComponent(id)}/read`,
+      { method: 'POST' },
+    );
+    return normalizeFeedbackItem(unwrap(res, 'feedback'));
+  }
+
+  async adminBetaStats(): Promise<BetaStats> {
+    return normalizeBetaStats(await this.request<unknown>('/growth/admin/beta-stats'));
   }
 
   get hasSession(): boolean {

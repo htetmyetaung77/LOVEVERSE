@@ -1,0 +1,12 @@
+import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module';
+import { GrowthAdminController, GrowthController } from './growth.controller';
+import { GrowthService } from './growth.service';
+
+@Module({
+  imports: [AuthModule],
+  controllers: [GrowthController, GrowthAdminController],
+  providers: [GrowthService],
+  exports: [GrowthService],
+})
+export class GrowthModule {}

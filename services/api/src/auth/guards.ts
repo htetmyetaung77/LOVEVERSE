@@ -15,6 +15,7 @@ export interface AuthenticatedUser {
   id: string;
   email: string | null;
   role: string;
+  onboardingCompleted: boolean;
 }
 export const ROLES_KEY = 'roles';
 export const Roles = (...roles: string[]) => SetMetadata(ROLES_KEY, roles);
@@ -39,7 +40,12 @@ export class JwtAuthGuard implements CanActivate {
     if (!user || user.deletedAt || user.isBanned) {
       throw new UnauthorizedException('Account is not active');
     }
-    req.user = { id: user.id, email: user.email, role: user.role } satisfies AuthenticatedUser;
+    req.user = {
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      onboardingCompleted: Boolean(user.onboardingCompletedAt),
+    } satisfies AuthenticatedUser;
     return true;
   }
 }

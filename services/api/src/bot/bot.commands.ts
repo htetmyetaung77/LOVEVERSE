@@ -1,4 +1,4 @@
-import { Bot, Context, InlineKeyboard, Keyboard } from 'grammy';
+import { Bot, Context, InlineKeyboard, InputFile, Keyboard } from 'grammy';
 import type { BotFullInfo } from 'grammy/types';
 import { t } from '@loveverse/i18n';
 import type { Locale } from '@loveverse/shared';
@@ -233,12 +233,46 @@ export function registerCommands(bot: Bot, deps: BotDeps): void {
       return;
     }
     const matches = await flow.matches(user.id);
-    const text = matches.length
-      ? `${t(locale, 'bot.matchesTitle')}\n${matches
+    if (!matches.length) {
+      await ctx.reply(t(locale, 'bot.matchesEmpty'), {
+        reply_markup: openAppKeyboard(deps.webAppUrl),
+      });
+      return;
+    }
+    await ctx.reply(t(locale, 'bot.matchesTitle'));
+    // One photo card per match (cap 10 to avoid flooding the chat);
+    // matches without a sendable photo fall back to a text line.
+    for (const m of matches.slice(0, 10)) {
+      const caption = [
+        `💘 ${m.name}, ${m.age}`,
+        m.city ? `📍 ${m.city}` : null,
+        m.bio ? `\n${m.bio}` : null,
+      ]
+        .filter(Boolean)
+        .join('\n');
+      if (m.photo) {
+        const photo =
+          typeof m.photo === 'string'
+            ? m.photo.startsWith('tg:')
+              ? m.photo.slice(3)
+              : m.photo
+            : new InputFile(Buffer.from(m.photo), 'profile.jpg');
+        await ctx.replyWithPhoto(photo, { caption }).catch(async () => {
+          await ctx.reply(caption);
+        });
+      } else {
+        await ctx.reply(caption);
+      }
+    }
+    if (matches.length > 10) {
+      await ctx.reply(
+        matches
+          .slice(10)
           .map((m) => `💘 ${m.name}, ${m.age}${m.city ? ` — ${m.city}` : ''}`)
-          .join('\n')}`
-      : t(locale, 'bot.matchesEmpty');
-    await ctx.reply(text, { reply_markup: openAppKeyboard(deps.webAppUrl) });
+          .join('\n'),
+      );
+    }
+    await ctx.reply('💬', { reply_markup: openAppKeyboard(deps.webAppUrl) });
   }
 
   async function showProfile(ctx: Context, locale: Locale) {

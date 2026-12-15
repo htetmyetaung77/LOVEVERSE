@@ -110,7 +110,13 @@ describe('Bot chat dating flow', () => {
         preferences: { create: {} },
         privacy: { create: {} },
         profile: {
-          create: { displayName: 'Thiri', gender: 'FEMALE', city: 'Yangon', bio: 'Coffee lover' },
+          create: {
+            displayName: 'Thiri',
+            gender: 'FEMALE',
+            city: 'Yangon',
+            bio: 'Coffee lover',
+            photos: ['tg:thiri-photo-id'],
+          },
         },
         telegram: { create: { telegramId: BigInt(777), username: 'thiri' } },
       },
@@ -191,8 +197,11 @@ describe('Bot chat dating flow', () => {
   });
 
   it('browse shows candidate card; like creates swipe; mutual like matches + notifies both', async () => {
+    sent.length = 0;
     await bot.handleUpdate(msg(42, '/browse'));
-    expect(lastText()).toContain('Thiri');
+    const browsePhoto = sent.find((x) => x.method === 'sendPhoto');
+    expect(browsePhoto).toBeDefined();
+    expect(String(browsePhoto!.payload.caption)).toContain('Thiri');
     const markup = JSON.stringify(sent[sent.length - 1].payload.reply_markup);
     expect(markup).toContain(`lv:swipe:LIKE:${candidateId}`);
     expect(markup).toContain('⭐');
@@ -210,12 +219,17 @@ describe('Bot chat dating flow', () => {
     expect(await prisma.match.count()).toBe(1);
     expect(await prisma.conversation.count()).toBe(1);
 
+    sent.length = 0;
     await bot.handleUpdate(msg(42, '/matches'));
-    expect(lastText()).toContain('Thiri');
+    const photoMsg = sent.find((x) => x.method === 'sendPhoto');
+    expect(photoMsg).toBeDefined();
+    expect(photoMsg!.payload.photo).toBe('thiri-photo-id');
+    expect(String(photoMsg!.payload.caption)).toContain('Thiri');
   });
 
   it('empty browse shows guidance + invite link; settings switches language', async () => {
     // Only candidate already swiped -> empty state.
+    sent.length = 0;
     await bot.handleUpdate(msg(42, '🔍 ကြည့်ရန်'));
     expect(lastText()).toContain('t.me/loveverse_app_bot?start=ref_');
     await bot.handleUpdate(msg(42, '/settings'));

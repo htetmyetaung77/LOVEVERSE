@@ -6,6 +6,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { normalizeBotUrls } from './bot/bot-urls';
 import { API_VERSION } from './common/version';
+import { isApiRequest } from './common/web-routing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { existsSync } from 'fs';
 import { join, sep } from 'path';
@@ -26,13 +27,12 @@ import { join, sep } from 'path';
  * static files from ever shadowing an API route, even if the website
  * export later contains e.g. discover.html or an admin/ directory.
  */
-const API_PATH =
-  /^\/(health|auth|telegram|docs|profile|discover|swipes|matches|conversations|blocks|reports|daily-picks|stories|quiz|admin|growth|announcements|maintenance)(\/|$)/;
 const API_GUARD_PREFIX = '/__loveverse_api__';
 
 interface GuardRequest {
   url: string;
   method: string;
+  headers?: Record<string, string | string[] | undefined>;
 }
 interface GuardResponse {
   status(code: number): GuardResponse;
@@ -104,7 +104,14 @@ async function bootstrap() {
       if (path === API_GUARD_PREFIX || path.startsWith(`${API_GUARD_PREFIX}/`)) {
         // The sentinel is internal only; never expose it as an API alias.
         req.url = '/__loveverse_not_found__';
-      } else if (API_PATH.test(path)) {
+      } else if (
+        isApiRequest(
+          req.method,
+          path,
+          typeof req.headers?.accept === 'string' ? req.headers.accept : undefined,
+          Boolean(req.headers?.authorization),
+        )
+      ) {
         req.url = `${API_GUARD_PREFIX}${req.url}`;
       }
       next();

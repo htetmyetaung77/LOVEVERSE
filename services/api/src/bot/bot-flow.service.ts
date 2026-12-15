@@ -201,20 +201,35 @@ export class BotFlowService {
     });
   }
 
+  /**
+   * Best Telegram-sendable photo for a profile: tg: file_id, then an
+   * https URL, then uploaded-photo bytes (auth-served paths cannot be
+   * fetched by Telegram, so the bytes are sent as a file upload).
+   */
+  async telegramPhoto(userId: string): Promise<string | Uint8Array | null> {
+    const raw = await this.prisma.profile.findUnique({ where: { userId } });
+    const entries = [raw?.photoUrl, ...(raw?.photos ?? [])].filter((p): p is string => Boolean(p));
+    const direct =
+      entries.find((p) => p.startsWith('tg:')) ?? entries.find((p) => /^https?:\/\//.test(p));
+    if (direct) return direct;
+    const uploaded = entries.find((p) => p.startsWith('/profile/photos/'));
+    if (uploaded) {
+      const key = uploaded.slice('/profile/photos/'.length);
+      const row = await this.prisma.profilePhoto
+        .findUnique({ where: { storageKey: key }, select: { data: true } })
+        .catch(() => null);
+      if (row?.data?.length) return new Uint8Array(row.data);
+    }
+    return null;
+  }
+
   /** Next discover candidate with raw photo (http URL or tg: file_id). */
   async nextCandidate(userId: string) {
     const { profiles } = await this.dating.discover(userId, '1');
     const card = profiles[0];
     if (!card) return null;
-    const raw = await this.prisma.profile.findUnique({ where: { userId: card.id } });
-    // Uploaded photos (/profile/photos/<key>) are auth-served and
-    // unusable by Telegram; prefer a tg: file_id, then an https URL.
-    const entries = [raw?.photoUrl, ...(raw?.photos ?? [])].filter((p): p is string => Boolean(p));
-    const photo =
-      entries.find((p) => p.startsWith('tg:')) ??
-      entries.find((p) => /^https?:\/\//.test(p)) ??
-      null;
-    return { ...card, photo };
+    const photo = await this.telegramPhoto(card.id);
+    return { ...card, photo: typeof photo === 'string' ? photo : null };
   }
 
   async swipe(userId: string, targetId: string, action: SwipeAction) {
@@ -246,11 +261,15 @@ export class BotFlowService {
 
   async matches(userId: string) {
     const { matches } = await this.dating.listMatches(userId);
-    return matches.map((m) => ({
-      name: m.user.displayName ?? 'LOVEVERSE User',
-      age: m.user.age,
-      city: m.user.city,
-    }));
+    return Promise.all(
+      matches.map(async (m) => ({
+        name: m.user.displayName ?? 'LOVEVERSE User',
+        age: m.user.age,
+        city: m.user.city,
+        bio: m.user.bio,
+        photo: await this.telegramPhoto(m.user.id),
+      })),
+    );
   }
 
   async inviteLink(userId: string): Promise<string> {

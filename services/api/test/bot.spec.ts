@@ -224,3 +224,91 @@ describe('normalizeBotUrls (WEBAPP_URL layout)', () => {
     await svc.onModuleDestroy();
   });
 });
+
+describe('Bot setup robustness + health diagnostics', () => {
+  const config = (env: Record<string, string>) =>
+    ({ get: (k: string) => env[k] }) as unknown as ConfigService;
+  const env = {
+    BOT_TOKEN: FAKE_TOKEN,
+    BOT_MODE: 'webhook',
+    WEBAPP_URL: 'https://example.com',
+    TELEGRAM_WEBHOOK_SECRET: 's3cret-test',
+  };
+
+  it('configureWebhook retries setWebhook and still runs later calls on failure', async () => {
+    const svc = new BotService(config(env), {} as never);
+    const methods: string[] = [];
+    let webhookAttempts = 0;
+    svc.getBot()!.api.config.use(async (_prev, method) => {
+      methods.push(method);
+      if (method === 'setWebhook' && ++webhookAttempts < 3) {
+        throw new Error('transient network failure');
+      }
+      if (method === 'setMyName') throw new Error('name rejected');
+      return { ok: true, result: {} } as never;
+    });
+    await svc.configureWebhook(0);
+    expect(webhookAttempts).toBe(3); // retried until success
+    expect(methods).toContain('setMyDescription'); // ran despite setMyName failure
+    expect(methods).toContain('setMyShortDescription');
+    const health = await svc.botHealth();
+    expect(health).toMatchObject({
+      configured: true,
+      mode: 'webhook',
+      setup: { results: { setWebhook: true, setMyName: false, setMyDescription: true } },
+    });
+    await svc.onModuleDestroy();
+  });
+
+  it('botHealth reports webhook pending/last error without secrets', async () => {
+    const svc = new BotService(config(env), {} as never);
+    svc.getBot()!.api.config.use(async (_prev, method) => {
+      if (method === 'getWebhookInfo') {
+        return {
+          ok: true,
+          result: {
+            url: 'https://example.com/telegram/webhook',
+            has_custom_certificate: false,
+            pending_update_count: 2,
+            last_error_date: 1766000000,
+            last_error_message: 'Wrong response from the webhook: 502 Bad Gateway',
+          },
+        } as never;
+      }
+      return { ok: true, result: {} } as never;
+    });
+    const health = await svc.botHealth();
+    expect(health.webhook).toMatchObject({
+      url: 'https://example.com/telegram/webhook',
+      pending: 2,
+      lastError: expect.stringContaining('502'),
+    });
+    expect(JSON.stringify(health)).not.toContain(FAKE_TOKEN);
+    await svc.onModuleDestroy();
+  });
+
+  it('handler error replies instead of leaving the user in silence', async () => {
+    const svc = new BotService(
+      config(env),
+      {} as never,
+      {
+        maintenanceNotice: async () => null,
+        session: async () => {
+          throw new Error('db down');
+        },
+      } as never,
+    );
+    const bot = svc.getBot()!;
+    (bot as unknown as { botInfo: BotFullInfo }).botInfo = BOT_INFO;
+    const sent: Sent[] = [];
+    bot.api.config.use(async (_prev, method, payload) => {
+      sent.push({ method, payload: payload as Record<string, unknown> });
+      return { ok: true, result: {} } as never;
+    });
+    await expect(svc.handleUpdate(commandUpdate('start'))).rejects.toThrow('db down');
+    const reply = sent.find((x) => x.method === 'sendMessage');
+    expect(reply).toBeDefined();
+    expect(String(reply?.payload.text)).toContain('/start');
+    await svc.onModuleDestroy();
+  });
+});

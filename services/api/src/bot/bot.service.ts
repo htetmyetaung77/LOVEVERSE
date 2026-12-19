@@ -25,6 +25,9 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
   private bot: Bot | null = null;
   private started = false;
   private initPromise: Promise<void> | null = null;
+  private setupTimer: ReturnType<typeof setInterval> | null = null;
+  private lastBotSetup: { at: string; results: Record<string, boolean> } | null = null;
+  private webhookInfoCache: { at: number; value: unknown } | null = null;
   private readonly seenUpdates = new Set<number>();
 
   constructor(
@@ -89,6 +92,20 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
       void this.ensureInitialized()
         .then(() => this.configureWebhook())
         .catch((err: Error) => this.logger.error(`bot webhook setup failed: ${err.message}`));
+      // Self-heal: re-assert webhook/description periodically in case the
+      // webhook was cleared or startup setup hit a transient failure, so
+      // /start never stays silently broken until the next deploy.
+      this.setupTimer = setInterval(
+        () => {
+          void this.ensureInitialized()
+            .then(() => this.configureWebhook())
+            .catch((err: Error) =>
+              this.logger.error(`bot webhook re-setup failed: ${err.message}`),
+            );
+        },
+        30 * 60 * 1000,
+      );
+      this.setupTimer.unref?.();
     }
   }
 
@@ -111,7 +128,7 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
    * <origin>/telegram/webhook and the menu button opens the Mini App at
    * <origin>/app, whether WEBAPP_URL includes the /app suffix or not.
    */
-  async configureWebhook(): Promise<void> {
+  async configureWebhook(retryDelayMs = 2000): Promise<void> {
     const bot = this.getBot();
     const urls = normalizeBotUrls(this.config.get<string>('WEBAPP_URL'));
     const secret = this.config.get<string>('TELEGRAM_WEBHOOK_SECRET');
@@ -119,21 +136,53 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
       this.logger.log('bot webhook auto-setup skipped (WEBAPP_URL/secret unset)');
       return;
     }
-    await bot.api.setWebhook(urls.webhookUrl, { secret_token: secret });
-    await bot.api.setChatMenuButton({
-      menu_button: { type: 'web_app', text: 'LOVEVERSE', web_app: { url: urls.miniAppUrl } },
-    });
-    await bot.api.setMyCommands([
-      { command: 'start', description: 'Start LOVEVERSE' },
-      { command: 'browse', description: 'Browse profiles' },
-      { command: 'matches', description: 'My matches' },
-      { command: 'profile', description: 'My profile' },
-      { command: 'settings', description: 'Language settings' },
-      { command: 'help', description: 'Help' },
-    ]);
-    await bot.api.setMyName('LOVEVERSE 💘').catch(() => undefined);
-    await bot.api
-      .setMyDescription(
+    // Each call is independent: one failure (e.g. transient network on
+    // setWebhook) must not skip the rest, and setWebhook — critical for
+    // /start — is retried. Results are recorded for /health.
+    const results: Record<string, boolean> = {};
+    const run = async (name: string, fn: () => Promise<unknown>, retries = 0) => {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await fn();
+          results[name] = true;
+          return;
+        } catch (err) {
+          if (attempt >= retries) {
+            results[name] = false;
+            this.logger.error(`bot ${name} failed: ${(err as Error).message}`);
+            return;
+          }
+          await new Promise((r) => setTimeout(r, retryDelayMs * (attempt + 1)));
+        }
+      }
+    };
+    await run(
+      'setWebhook',
+      () =>
+        bot.api.setWebhook(urls.webhookUrl, {
+          secret_token: secret,
+          allowed_updates: ['message', 'callback_query'],
+        }),
+      3,
+    );
+    await run('setChatMenuButton', () =>
+      bot.api.setChatMenuButton({
+        menu_button: { type: 'web_app', text: 'LOVEVERSE', web_app: { url: urls.miniAppUrl } },
+      }),
+    );
+    await run('setMyCommands', () =>
+      bot.api.setMyCommands([
+        { command: 'start', description: 'Start LOVEVERSE' },
+        { command: 'browse', description: 'Browse profiles' },
+        { command: 'matches', description: 'My matches' },
+        { command: 'profile', description: 'My profile' },
+        { command: 'settings', description: 'Language settings' },
+        { command: 'help', description: 'Help' },
+      ]),
+    );
+    await run('setMyName', () => bot.api.setMyName('LOVEVERSE 💘'));
+    await run('setMyDescription', () =>
+      bot.api.setMyDescription(
         '💘 LOVEVERSE — မြန်မာလို သုံးလို့ရတဲ့ Dating App\n\n' +
           'ဒီ Bot က ဘာတွေ လုပ်ပေးနိုင်လဲ?\n' +
           '🔍 Profile တွေကို ကြည့်ပြီး ❤️ Like / 👎 Pass လုပ်နိုင်တယ်\n' +
@@ -142,14 +191,55 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
           '🎁 Invite link နဲ့ သူငယ်ချင်းတွေကို ဖိတ်နိုင်တယ်\n' +
           '🛡️ Report / Block နဲ့ လုံခြုံအောင် ကာကွယ်နိုင်တယ်\n\n' +
           'Chat ထဲမှာပဲ တိုက်ရိုက်သုံးလို့ရသလို Mini App နဲ့လည်း သုံးလို့ရပါတယ်။\n' +
+          '🧪 လက်ရှိ Free Beta စမ်းသပ်ကာလ ဖြစ်ပါတယ်။\n' +
           'အသက် ၁၈ နှစ်အထက်သူများသာ သုံးခွင့်ရှိပါတယ်။\n\n' +
           '👉 စတင်ရန် /start ကို နှိပ်ပါ',
-      )
-      .catch(() => undefined);
-    await bot.api
-      .setMyShortDescription('💘 မြန်မာလို Dating App — Like လုပ်၊ Match ဖြစ်၊ Chat ပြော။ 18+ only')
-      .catch(() => undefined);
+      ),
+    );
+    await run('setMyShortDescription', () =>
+      bot.api.setMyShortDescription(
+        '💘 မြန်မာလို Dating App — Like လုပ်၊ Match ဖြစ်၊ Chat ပြော။ 18+ only',
+      ),
+    );
+    this.lastBotSetup = { at: new Date().toISOString(), results };
+    this.webhookInfoCache = null;
     this.logger.log('bot webhook + menu button + commands configured');
+  }
+
+  /** Public-safe bot diagnostics for /health (never includes the token). */
+  async botHealth(): Promise<Record<string, unknown>> {
+    const base: Record<string, unknown> = {
+      configured: this.isConfigured,
+      mode: this.mode,
+      setup: this.lastBotSetup,
+      webhook: null,
+    };
+    const bot = this.getBot();
+    if (!bot || this.mode !== 'webhook') return base;
+    if (this.webhookInfoCache && Date.now() - this.webhookInfoCache.at < 60_000) {
+      base.webhook = this.webhookInfoCache.value;
+      return base;
+    }
+    try {
+      const info = await Promise.race([
+        bot.api.getWebhookInfo(),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('getWebhookInfo timeout')), 5000),
+        ),
+      ]);
+      base.webhook = {
+        url: info.url || null,
+        pending: info.pending_update_count,
+        lastError: info.last_error_message ?? null,
+        lastErrorAt: info.last_error_date
+          ? new Date(info.last_error_date * 1000).toISOString()
+          : null,
+      };
+    } catch (err) {
+      base.webhook = { error: (err as Error).name || 'Error' };
+    }
+    this.webhookInfoCache = { at: Date.now(), value: base.webhook };
+    return base;
   }
 
   async startPolling(): Promise<void> {
@@ -164,6 +254,8 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
   }
 
   async stop(): Promise<void> {
+    if (this.setupTimer) clearInterval(this.setupTimer);
+    this.setupTimer = null;
     if (this.bot && this.started) await this.bot.stop().catch(() => undefined);
     this.started = false;
   }
@@ -184,8 +276,26 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
         if (oldest !== undefined) this.seenUpdates.delete(oldest);
       }
     }
-    await this.ensureInitialized();
-    await bot.handleUpdate(update);
+    try {
+      await this.ensureInitialized();
+      await bot.handleUpdate(update);
+    } catch (err) {
+      // Un-mark so a Telegram retry of this update is not dropped as a
+      // duplicate after a transient init/handler failure.
+      if (typeof update.update_id === 'number') this.seenUpdates.delete(update.update_id);
+      // Never leave the user in silence (bot.catch only covers polling;
+      // webhook handleUpdate throws): send a generic retry message.
+      const chatId = update.message?.chat.id ?? update.callback_query?.message?.chat.id;
+      if (chatId) {
+        await bot.api
+          .sendMessage(
+            chatId,
+            'တစ်ခုခု မှားသွားပါတယ်။ /start ပြန်နှိပ်ပေးပါ။\nSomething went wrong. Please try /start again.',
+          )
+          .catch(() => undefined);
+      }
+      throw err;
+    }
     return true;
   }
 }

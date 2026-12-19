@@ -594,8 +594,14 @@ export function registerCommands(bot: Bot, deps: BotDeps): void {
     });
   }
 
-  bot.catch((err) => {
+  bot.catch(async (err) => {
     console.error('bot handler error:', err.message);
+    // Never leave the user in silence (e.g. DB hiccup during /start):
+    // reply with a generic retry message; ignore if that also fails.
+    const ctx = err.ctx;
+    if (ctx?.from && !ctx.from.is_bot) {
+      await ctx.reply(t(localeOf(ctx), 'bot.error')).catch(() => undefined);
+    }
   });
 }
 

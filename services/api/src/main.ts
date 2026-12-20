@@ -61,7 +61,15 @@ function cacheHeaders(hashedDir: string) {
   };
 }
 
-async function bootstrap() {
+/**
+ * Build the Nest/Express app without listening. Used by the Render
+ * entry below (listen) and by the Vercel serverless entry
+ * (api/index.js at repo root: app.init() + Express handler).
+ * Static paths are resolved from this file's compiled location
+ * (services/api/dist/main.js), so they work identically on Render
+ * and on Vercel (function bundle preserves the repo layout).
+ */
+export async function createApp(): Promise<NestExpressApplication> {
   // bodyParser: false + explicit parsers so the JSON limit can cover
   // base64 profile-photo uploads (5 MB image ≈ 6.7 MB base64).
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -69,7 +77,9 @@ async function bootstrap() {
   });
   app.useBodyParser('json', { limit: '8mb' });
   app.useBodyParser('urlencoded', { limit: '8mb', extended: true });
-  app.enableShutdownHooks();
+  // Shutdown hooks are for the long-lived Render process; serverless
+  // instances are frozen/killed by the platform instead.
+  if (!process.env.VERCEL) app.enableShutdownHooks();
   app.useGlobalPipes(
     new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
   );
@@ -179,8 +189,6 @@ async function bootstrap() {
     });
   }
 
-  const port = config.get<number>('PORT') ?? 3000;
-
   const swagger = new DocumentBuilder()
     .setTitle('LOVEVERSE API')
     .setDescription('LOVEVERSE backend — Backend foundation + authentication')
@@ -188,9 +196,19 @@ async function bootstrap() {
     .build();
   SwaggerModule.setup('docs', app, SwaggerModule.createDocument(app, swagger));
 
+  return app;
+}
+
+async function bootstrap() {
+  const app = await createApp();
+  const port = app.get(ConfigService).get<number>('PORT') ?? 3000;
   await app.listen(port);
   // No secrets in logs.
   console.log(`loveverse-api listening on port ${port}`);
 }
 
-void bootstrap();
+// Only auto-start when run directly (`node dist/main.js`, Render/Docker).
+// The Vercel entry imports createApp() and must not open a port.
+if (require.main === module) {
+  void bootstrap();
+}

@@ -69,6 +69,18 @@ export class BetaSettingsService {
     private readonly audit: AuditService,
   ) {}
 
+  /**
+   * MAINTENANCE_MODE=on (env) forces maintenance ON regardless of the
+   * DB row — used during host migration so the app can never open to
+   * the public before the owner says so. Unset/off = DB row governs
+   * exactly as before. Admin bypass is unchanged.
+   */
+  maintenanceEnvForced(): boolean {
+    const raw =
+      this.config.get<string>('MAINTENANCE_MODE') ?? process.env.MAINTENANCE_MODE ?? '';
+    return ['on', 'true', '1', 'yes'].includes(String(raw).trim().toLowerCase());
+  }
+
   private envDefaults() {
     const maxUsers = this.config.get<number>('BETA_MAX_USERS') ?? 0;
     const inviteOnly = this.config.get<boolean>('BETA_INVITE_ONLY') ?? false;
@@ -98,7 +110,7 @@ export class BetaSettingsService {
       registrationOpen: settings.registrationOpen,
       dailyPicksLimit: settings.dailyPicksLimit,
       voiceIntroMaxBytes: settings.voiceIntroMaxBytes,
-      maintenanceMode: settings.maintenanceMode,
+      maintenanceMode: settings.maintenanceMode || this.maintenanceEnvForced(),
       maintenanceMessageMy: settings.maintenanceMessageMy,
       maintenanceMessageEn: settings.maintenanceMessageEn,
       currentUsers,
@@ -169,12 +181,23 @@ export class BetaSettingsService {
 
   /** Current maintenance status (public-safe: flag + notice texts). */
   async maintenanceStatus(db: DbClient = this.prisma): Promise<MaintenanceStatus> {
-    const settings = await this.getSettings(db);
-    return {
-      maintenanceMode: settings.maintenanceMode,
-      messageMy: settings.maintenanceMessageMy?.trim() || DEFAULT_MAINTENANCE_MESSAGE_MY,
-      messageEn: settings.maintenanceMessageEn?.trim() || DEFAULT_MAINTENANCE_MESSAGE_EN,
-    };
+    const forced = this.maintenanceEnvForced();
+    try {
+      const settings = await this.getSettings(db);
+      return {
+        maintenanceMode: settings.maintenanceMode || forced,
+        messageMy: settings.maintenanceMessageMy?.trim() || DEFAULT_MAINTENANCE_MESSAGE_MY,
+        messageEn: settings.maintenanceMessageEn?.trim() || DEFAULT_MAINTENANCE_MESSAGE_EN,
+      };
+    } catch (err) {
+      // Env-forced maintenance must hold even if the DB read fails.
+      if (!forced) throw err;
+      return {
+        maintenanceMode: true,
+        messageMy: DEFAULT_MAINTENANCE_MESSAGE_MY,
+        messageEn: DEFAULT_MAINTENANCE_MESSAGE_EN,
+      };
+    }
   }
 
   /** Coded 503 exception carrying both notice texts for clients. */

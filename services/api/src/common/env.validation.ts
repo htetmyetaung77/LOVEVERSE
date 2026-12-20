@@ -18,6 +18,8 @@ export interface EnvConfig {
   /** Beta access seed defaults (DB row wins once created). 0 = unlimited. */
   BETA_MAX_USERS: number;
   BETA_INVITE_ONLY: boolean;
+  /** 'on' forces maintenance mode regardless of the DB row. */
+  MAINTENANCE_MODE?: string;
 }
 
 /** Safe env loading: validates shape, never logs secret values. */
@@ -65,6 +67,7 @@ export function validateEnv(raw: Record<string, unknown>): EnvConfig {
       }
       return v;
     })(),
+    MAINTENANCE_MODE: optional('MAINTENANCE_MODE'),
     BETA_INVITE_ONLY: ['true', '1', 'yes'].includes(
       String(raw.BETA_INVITE_ONLY ?? '')
         .trim()

@@ -1,5 +1,8 @@
 generator client {
   provider = "prisma-client-js"
+  // native: local dev; rhel-openssl-3.0.x: Vercel serverless runtime;
+  // linux-musl-openssl-3.0.x: Render Docker (node:24-alpine).
+  binaryTargets = ["native", "rhel-openssl-3.0.x", "linux-musl-openssl-3.0.x"]
 }
 
 datasource db {

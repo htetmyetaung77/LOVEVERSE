@@ -8,7 +8,7 @@
       "maxDuration": 60
     }
   },
-  "installCommand": "corepack enable && corepack prepare pnpm@9.15.9 --activate && pnpm install --frozen-lockfile --ignore-scripts",
+  "installCommand": "corepack enable && corepack prepare pnpm@9.15.9 --activate && pnpm install --frozen-lockfile --ignore-scripts --prod=false",
   "regions": [
     "sin1"
   ],

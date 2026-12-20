@@ -17,5 +17,6 @@
       "destination": "/api/index.js",
       "source": "/(.*)"
     }
-  ]
+  ],
+  "outputDirectory": "public"
 }

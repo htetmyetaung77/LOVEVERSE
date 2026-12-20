@@ -8,7 +8,7 @@ below is sized for free tiers and one operator — no paid APM required.
 
 | Signal       | Where                                                                     | Healthy looks like                                                                                                                   |
 | ------------ | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| API health   | `GET https://<service>.onrender.com/health`                               | `{"status":"ok",...}` with a fresh timestamp                                                                                         |
+| API health   | `GET https://loveverse-staging.vercel.app/health`                               | `{"status":"ok",...}` with a fresh timestamp                                                                                         |
 | Admin health | Mini App → Profile → Beta dashboard → System health (`GET /admin/health`) | "Healthy", database/bot checks ok, uptime growing                                                                                    |
 | Beta metrics | Same dashboard (`GET /growth/admin/beta-stats`)                           | Registrations today/week, DAU/WAU, swipes/likes, matches, messages moving; profile completion and invite conversion stable or rising |
 | Safety queue | Dashboard: open reports; latest feedback                                  | Reports reviewed same day; no growing backlog                                                                                        |

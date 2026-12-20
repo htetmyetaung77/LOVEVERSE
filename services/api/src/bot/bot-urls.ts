@@ -1,6 +1,6 @@
 /**
  * URL layout for the single Render service:
- *   WEBAPP_URL (env) = service origin, e.g. https://loveverse-staging.onrender.com
+ *   WEBAPP_URL (env) = service origin, e.g. https://loveverse-staging.vercel.app
  *   Website          = <origin>/            (Next.js static export)
  *   Mini App         = <origin>/app         (Telegram web_app / menu button)
  *   Bot webhook      = <origin>/telegram/webhook

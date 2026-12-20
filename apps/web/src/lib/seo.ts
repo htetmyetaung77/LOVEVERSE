@@ -1,7 +1,7 @@
 import { t } from '@loveverse/i18n';
 import type { Metadata } from 'next';
 
-export const SITE_URL = 'https://loveverse-staging.onrender.com';
+export const SITE_URL = 'https://loveverse-staging.vercel.app';
 
 /** Per-page metadata sourced from the i18n catalog (English for search/social). */
 export function pageMetadata(titleKey: string, descriptionKey: string, path: string): Metadata {

@@ -12,6 +12,21 @@ export type BotMode = 'off' | 'webhook' | 'polling';
 
 const MAX_SEEN_UPDATES = 1000;
 
+/** Bot profile texts. Telegram limits: name 64, description 512,
+ * short description 120 characters — exceeding them makes the setter
+ * fail on every setup run (the old 530-char description never landed). */
+export const BOT_NAME = 'LOVEVERSE 💘';
+export const BOT_DESCRIPTION =
+  '💘 LOVEVERSE — မြန်မာလို သုံးလို့ရတဲ့ Dating App\n\n' +
+  '🔍 Profile တွေကြည့်ပြီး ❤️ Like / 👎 Pass လုပ်နိုင်တယ်\n' +
+  '💞 နှစ်ယောက်လုံး Like ရင် Match ဖြစ်ပြီး Chat ပြောနိုင်တယ်\n' +
+  '⭐ Super Like၊ 🎁 Invite link၊ 🛡️ Report / Block ပါပါတယ်\n\n' +
+  'Chat ထဲမှာရော Mini App နဲ့ပါ သုံးလို့ရပါတယ်။\n' +
+  '🧪 Free Beta စမ်းသပ်ကာလ၊ အသက် ၁၈+ သာ။\n\n' +
+  '👉 စတင်ရန် /start နှိပ်ပါ';
+export const BOT_SHORT_DESCRIPTION =
+  '💘 မြန်မာလို Dating App — Like လုပ်၊ Match ဖြစ်၊ Chat ပြော။ 18+ only';
+
 /**
  * Owns the single grammY instance for the EXISTING LOVEVERSE bot.
  * BOT_TOKEN comes from env only and is never logged or returned.
@@ -180,26 +195,39 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
         { command: 'help', description: 'Help' },
       ]),
     );
-    await run('setMyName', () => bot.api.setMyName('LOVEVERSE 💘'));
-    await run('setMyDescription', () =>
-      bot.api.setMyDescription(
-        '💘 LOVEVERSE — မြန်မာလို သုံးလို့ရတဲ့ Dating App\n\n' +
-          'ဒီ Bot က ဘာတွေ လုပ်ပေးနိုင်လဲ?\n' +
-          '🔍 Profile တွေကို ကြည့်ပြီး ❤️ Like / 👎 Pass လုပ်နိုင်တယ်\n' +
-          '💞 နှစ်ယောက်လုံး Like လုပ်ရင် Match ဖြစ်ပြီး Chat ပြောနိုင်တယ်\n' +
-          '⭐ Super Like နဲ့ အထူးသတိထားမိအောင် လုပ်နိုင်တယ်\n' +
-          '🎁 Invite link နဲ့ သူငယ်ချင်းတွေကို ဖိတ်နိုင်တယ်\n' +
-          '🛡️ Report / Block နဲ့ လုံခြုံအောင် ကာကွယ်နိုင်တယ်\n\n' +
-          'Chat ထဲမှာပဲ တိုက်ရိုက်သုံးလို့ရသလို Mini App နဲ့လည်း သုံးလို့ရပါတယ်။\n' +
-          '🧪 လက်ရှိ Free Beta စမ်းသပ်ကာလ ဖြစ်ပါတယ်။\n' +
-          'အသက် ၁၈ နှစ်အထက်သူများသာ သုံးခွင့်ရှိပါတယ်။\n\n' +
-          '👉 စတင်ရန် /start ကို နှိပ်ပါ',
-      ),
+    // Profile setters are rate-limited by Telegram and this setup runs on
+    // every cold start, so re-setting an unchanged name/description fails
+    // (429 / not-modified) and health reported false forever. Read the
+    // current value first and only call the setter when it differs;
+    // already-correct counts as success. A failed read falls through to
+    // the setter so a transient error cannot block the fix.
+    const runIfChanged = (
+      name: string,
+      getCurrent: () => Promise<string | undefined>,
+      desired: string,
+      set: () => Promise<unknown>,
+    ) =>
+      run(name, async () => {
+        const current = await getCurrent().catch(() => undefined);
+        if (current !== desired) await set();
+      });
+    await runIfChanged(
+      'setMyName',
+      async () => (await bot.api.getMyName()).name,
+      BOT_NAME,
+      () => bot.api.setMyName(BOT_NAME),
     );
-    await run('setMyShortDescription', () =>
-      bot.api.setMyShortDescription(
-        '💘 မြန်မာလို Dating App — Like လုပ်၊ Match ဖြစ်၊ Chat ပြော။ 18+ only',
-      ),
+    await runIfChanged(
+      'setMyDescription',
+      async () => (await bot.api.getMyDescription()).description,
+      BOT_DESCRIPTION,
+      () => bot.api.setMyDescription(BOT_DESCRIPTION),
+    );
+    await runIfChanged(
+      'setMyShortDescription',
+      async () => (await bot.api.getMyShortDescription()).short_description,
+      BOT_SHORT_DESCRIPTION,
+      () => bot.api.setMyShortDescription(BOT_SHORT_DESCRIPTION),
     );
     this.lastBotSetup = { at: new Date().toISOString(), results };
     this.webhookInfoCache = null;

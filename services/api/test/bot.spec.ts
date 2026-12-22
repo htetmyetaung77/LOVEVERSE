@@ -2,7 +2,12 @@ import { ConfigService } from '@nestjs/config';
 import type { Update, BotFullInfo } from 'grammy/types';
 import { createBot, type BotDeps } from '../src/bot/bot.commands';
 import { BotController } from '../src/bot/bot.controller';
-import { BotService } from '../src/bot/bot.service';
+import {
+  BOT_DESCRIPTION,
+  BOT_NAME,
+  BOT_SHORT_DESCRIPTION,
+  BotService,
+} from '../src/bot/bot.service';
 import { normalizeBotUrls } from '../src/bot/bot-urls';
 
 // Fake test token only — live bot credentials are never used in tests.
@@ -256,6 +261,37 @@ describe('Bot setup robustness + health diagnostics', () => {
       configured: true,
       mode: 'webhook',
       setup: { results: { setWebhook: true, setMyName: false, setMyDescription: true } },
+    });
+    await svc.onModuleDestroy();
+  });
+
+  it('bot profile texts fit Telegram limits (name 64 / description 512 / short 120)', () => {
+    expect(BOT_NAME.length).toBeLessThanOrEqual(64);
+    expect(BOT_DESCRIPTION.length).toBeLessThanOrEqual(512);
+    expect(BOT_SHORT_DESCRIPTION.length).toBeLessThanOrEqual(120);
+  });
+
+  it('configureWebhook skips profile setters when already correct, reports true', async () => {
+    const svc = new BotService(config(env), {} as never);
+    const methods: string[] = [];
+    svc.getBot()!.api.config.use(async (_prev, method) => {
+      methods.push(method);
+      if (method === 'getMyName') return { ok: true, result: { name: BOT_NAME } } as never;
+      if (method === 'getMyDescription')
+        return { ok: true, result: { description: BOT_DESCRIPTION } } as never;
+      if (method === 'getMyShortDescription')
+        return { ok: true, result: { short_description: BOT_SHORT_DESCRIPTION } } as never;
+      return { ok: true, result: {} } as never;
+    });
+    await svc.configureWebhook(0);
+    expect(methods).not.toContain('setMyName');
+    expect(methods).not.toContain('setMyDescription');
+    expect(methods).not.toContain('setMyShortDescription');
+    const health = await svc.botHealth();
+    expect(health).toMatchObject({
+      setup: {
+        results: { setMyName: true, setMyDescription: true, setMyShortDescription: true },
+      },
     });
     await svc.onModuleDestroy();
   });

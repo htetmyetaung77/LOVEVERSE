@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  InternalServerErrorException,
   Logger,
   NotFoundException,
   OnModuleDestroy,
@@ -12,6 +13,7 @@ import {
 import { randomBytes } from 'crypto';
 import { Prisma, StoryType } from '@prisma/client';
 import { AUDIT_ACTIONS, AuditService } from '../audit/audit.service';
+import { sanitizeForLog } from '../common/structured-error.filter';
 import { isWebPhoto, processProfilePhoto } from '../dating/profile-photo';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateStoryDto, ReportStoryDto } from './dto';
@@ -19,6 +21,20 @@ import { CreateStoryDto, ReportStoryDto } from './dto';
 export const STORY_TTL_MS = 24 * 60 * 60 * 1000;
 export const STORY_CLEANUP_INTERVAL_MS = 15 * 60 * 1000;
 export const MAX_STORY_TEXT_LENGTH = 280;
+
+/**
+ * QA-34: user-facing story errors are friendly Burmese (+ English);
+ * raw provider/internal detail goes to the server log only, redacted
+ * via sanitizeForLog. Never rethrow err.message to the client.
+ */
+export const STORY_PHOTO_INVALID_MESSAGE =
+  'Story ဓာတ်ပုံကို တင်လို့မရပါ။ JPEG/PNG/WebP ဓာတ်ပုံတစ်ပုံကို ထပ်ရွေးပြီး ကြိုးစားပေးပါ။\n' +
+  'Could not process that story photo. Please choose a JPEG, PNG or WebP image and try again.';
+export const STORY_PHOTO_TOO_LARGE_MESSAGE =
+  'Story ဓာတ်ပုံသည် 5 MB ထက် မကြီးရပါ။ ပိုသေးတဲ့ပုံကို ရွေးပေးပါ။\n' +
+  'Story photo must be at most 5 MB. Please choose a smaller image.';
+export const STORY_GENERIC_ERROR_MESSAGE =
+  'တစ်ခုခု မှားသွားပါတယ်။ ခဏနေမှ ထပ်ကြိုးစားပေးပါ။\n' + 'Something went wrong. Please try again in a moment.';
 
 /** Allowlisted TEXT-story backgrounds (normalized to lowercase hex). */
 export const STORY_BG_COLORS = [
@@ -228,13 +244,19 @@ export class StoriesService implements OnModuleInit, OnModuleDestroy {
       try {
         processed = processProfilePhoto(dto.imageBase64);
       } catch (err) {
+        // QA-34: detail to the redacted server log only; the client
+        // gets a friendly Burmese message, never the raw error text.
+        const detail = sanitizeForLog(err instanceof Error ? err.message : String(err));
         if (err instanceof PayloadTooLargeException) {
-          throw new PayloadTooLargeException('Story photo must be at most 5 MB');
+          this.logger.warn(`story photo rejected (too large): ${detail}`);
+          throw new PayloadTooLargeException(STORY_PHOTO_TOO_LARGE_MESSAGE);
         }
         if (err instanceof BadRequestException) {
-          throw new BadRequestException(err.message.replaceAll('Profile photo', 'Story photo'));
+          this.logger.warn(`story photo rejected (invalid): ${detail}`);
+          throw new BadRequestException(STORY_PHOTO_INVALID_MESSAGE);
         }
-        throw err;
+        this.logger.error(`story photo processing failed: ${detail}`);
+        throw new InternalServerErrorException(STORY_GENERIC_ERROR_MESSAGE);
       }
       story = await this.prisma.story.create({
         data: {
@@ -432,7 +454,14 @@ export class StoriesService implements OnModuleInit, OnModuleDestroy {
         if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
           reacted = true;
         } else {
-          throw err;
+          // QA-34: never surface the raw provider/DB error to the
+          // client; redacted detail to the server log only.
+          this.logger.error(
+            `story reaction failed: ${sanitizeForLog(
+              err instanceof Error ? err.message : String(err),
+            )}`,
+          );
+          throw new InternalServerErrorException(STORY_GENERIC_ERROR_MESSAGE);
         }
       }
     }

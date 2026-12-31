@@ -61,7 +61,11 @@ export class RolesGuard implements CanActivate {
       ctx.getHandler(),
       ctx.getClass(),
     ]);
-    if (!required?.length) return true;
+    // QA-34 fail-closed: RolesGuard is only ever applied per-controller/
+    // per-handler on admin routes, always together with @Roles(...).
+    // Applied without roles metadata it is a misconfiguration, so deny
+    // by default instead of silently allowing any authenticated user.
+    if (!required?.length) throw new ForbiddenException('Insufficient role');
     const user: AuthenticatedUser | undefined = ctx.switchToHttp().getRequest().user;
     if (!user) throw new UnauthorizedException('Authentication required');
     if (user.role === 'SUPER_ADMIN' || required.includes(user.role)) return true;

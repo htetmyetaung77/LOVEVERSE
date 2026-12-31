@@ -7,6 +7,7 @@ import { AppModule } from './app.module';
 import { normalizeBotUrls } from './bot/bot-urls';
 import { API_VERSION } from './common/version';
 import { isApiRequest } from './common/web-routing';
+import { isSwaggerEnabled } from './common/swagger';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { existsSync } from 'fs';
 import { join, sep } from 'path';
@@ -189,12 +190,17 @@ export async function createApp(): Promise<NestExpressApplication> {
     });
   }
 
-  const swagger = new DocumentBuilder()
-    .setTitle('LOVEVERSE API')
-    .setDescription('LOVEVERSE backend — Backend foundation + authentication')
-    .setVersion(API_VERSION)
-    .build();
-  SwaggerModule.setup('docs', app, SwaggerModule.createDocument(app, swagger));
+  // QA-34: /docs is OFF by default (staging/production included).
+  // Mounted only on explicit ENABLE_SWAGGER=true; otherwise /docs
+  // falls through to the Nest router and returns a generic 404.
+  if (isSwaggerEnabled()) {
+    const swagger = new DocumentBuilder()
+      .setTitle('LOVEVERSE API')
+      .setDescription('LOVEVERSE backend — Backend foundation + authentication')
+      .setVersion(API_VERSION)
+      .build();
+    SwaggerModule.setup('docs', app, SwaggerModule.createDocument(app, swagger));
+  }
 
   return app;
 }

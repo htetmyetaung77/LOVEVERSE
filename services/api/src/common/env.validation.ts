@@ -20,6 +20,8 @@ export interface EnvConfig {
   BETA_INVITE_ONLY: boolean;
   /** 'on' forces maintenance mode regardless of the DB row. */
   MAINTENANCE_MODE?: string;
+  /** 'true' mounts Swagger UI at /docs. Default OFF everywhere (QA-34). */
+  ENABLE_SWAGGER?: string;
 }
 
 /** Safe env loading: validates shape, never logs secret values. */
@@ -68,6 +70,7 @@ export function validateEnv(raw: Record<string, unknown>): EnvConfig {
       return v;
     })(),
     MAINTENANCE_MODE: optional('MAINTENANCE_MODE'),
+    ENABLE_SWAGGER: optional('ENABLE_SWAGGER'),
     BETA_INVITE_ONLY: ['true', '1', 'yes'].includes(
       String(raw.BETA_INVITE_ONLY ?? '')
         .trim()

@@ -28,6 +28,15 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       this.logger.warn('DATABASE_URL not configured; skipping database connection');
       return;
     }
+    if (process.env.VERCEL) {
+      // Serverless cold start: do not make the first response (often
+      // static HTML) wait for Neon compute wake-up. Prisma connects
+      // lazily on the first query anyway; warm the pool in background.
+      void this.$connect()
+        .then(() => this.logger.log('Database connected'))
+        .catch((err: Error) => this.logger.warn(`database warm-up failed: ${err.message}`));
+      return;
+    }
     await this.$connect();
     this.logger.log('Database connected');
   }

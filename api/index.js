@@ -9,14 +9,16 @@
  * resolved inside dist/main.js relative to its own location, and
  * vercel.json includeFiles bundles them preserving the repo layout.
  *
- * Bot webhook/menu setup already runs fire-and-forget from
- * BotService.onModuleInit during app.init(); here we additionally
- * await it once per cold start with a bounded wait so the function
- * is not frozen before setWebhook lands on the new Vercel URL
- * (WEBAPP_URL env). Failures are non-fatal and retried next cold start.
+ * Bot webhook/menu setup runs fire-and-forget from
+ * BotService.onModuleInit during app.init() and is deliberately NOT
+ * awaited here: it is 6+ sequential Telegram API calls and awaiting
+ * it made every cold request (even static HTML) wait seconds.
+ * The webhook is already registered; setup re-asserts in the
+ * background while the instance is warm and on later cold starts,
+ * and handleUpdate itself awaits bot.init() before processing.
+ * Cold-start fix 2027-01-02 (was 8.68s, once 94s).
  */
 const { createApp } = require('../services/api/dist/main');
-const { BotService } = require('../services/api/dist/bot/bot.service');
 
 let handlerPromise = null;
 
@@ -25,23 +27,8 @@ function ensureHandler() {
     handlerPromise = (async () => {
       const app = await createApp();
       await app.init();
-      try {
-        const bot = app.get(BotService, { strict: false });
-        if (bot && bot.isConfigured && bot.mode === 'webhook') {
-          await Promise.race([
-            bot
-              .ensureInitialized()
-              .then(() => bot.configureWebhook())
-              .catch(() => {}),
-            new Promise((resolve) => {
-              const t = setTimeout(resolve, 10000);
-              if (t.unref) t.unref();
-            }),
-          ]);
-        }
-      } catch {
-        // Bot setup must never block serving HTTP.
-      }
+      // Bot setup already kicked off fire-and-forget in
+      // BotService.onModuleInit; never block the first response on it.
       return app.getHttpAdapter().getInstance();
     })();
     // Allow the next request to retry if bootstrap failed.

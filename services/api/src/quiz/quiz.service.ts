@@ -58,6 +58,14 @@ export class QuizService implements OnModuleInit {
     // Best-effort seed on startup; never block/crash boot (e.g.
     // health-only runs without DATABASE_URL, or a deploy where the
     // migration has not landed yet). Read paths re-check lazily.
+    if (process.env.VERCEL) {
+      // Cold start: seed check is a DB transaction; never block boot
+      // on it. Read paths call ensureSeeded() lazily regardless.
+      void this.ensureSeeded().catch(() =>
+        this.logger.warn('quiz seed check failed on startup; will retry on first read'),
+      );
+      return;
+    }
     try {
       await this.ensureSeeded();
     } catch {

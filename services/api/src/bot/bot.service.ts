@@ -151,7 +151,8 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
       this.logger.log('bot webhook auto-setup skipped (WEBAPP_URL/secret unset)');
       return;
     }
-    // Each call is independent: one failure (e.g. transient network on
+    // Each call is independent and they run in parallel (cold-start
+    // fix: sequential Telegram calls took seconds): one failure (e.g. transient network on
     // setWebhook) must not skip the rest, and setWebhook — critical for
     // /start — is retried. Results are recorded for /health.
     const results: Record<string, boolean> = {};
@@ -171,30 +172,6 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
         }
       }
     };
-    await run(
-      'setWebhook',
-      () =>
-        bot.api.setWebhook(urls.webhookUrl, {
-          secret_token: secret,
-          allowed_updates: ['message', 'callback_query'],
-        }),
-      3,
-    );
-    await run('setChatMenuButton', () =>
-      bot.api.setChatMenuButton({
-        menu_button: { type: 'web_app', text: 'LOVEVERSE', web_app: { url: urls.miniAppUrl } },
-      }),
-    );
-    await run('setMyCommands', () =>
-      bot.api.setMyCommands([
-        { command: 'start', description: 'Start LOVEVERSE' },
-        { command: 'browse', description: 'Browse profiles' },
-        { command: 'matches', description: 'My matches' },
-        { command: 'profile', description: 'My profile' },
-        { command: 'settings', description: 'Language settings' },
-        { command: 'help', description: 'Help' },
-      ]),
-    );
     // Profile setters are rate-limited by Telegram and this setup runs on
     // every cold start, so re-setting an unchanged name/description fails
     // (429 / not-modified) and health reported false forever. Read the
@@ -211,24 +188,50 @@ export class BotService implements OnModuleInit, OnModuleDestroy {
         const current = await getCurrent().catch(() => undefined);
         if (current !== desired) await set();
       });
-    await runIfChanged(
-      'setMyName',
-      async () => (await bot.api.getMyName()).name,
-      BOT_NAME,
-      () => bot.api.setMyName(BOT_NAME),
-    );
-    await runIfChanged(
-      'setMyDescription',
-      async () => (await bot.api.getMyDescription()).description,
-      BOT_DESCRIPTION,
-      () => bot.api.setMyDescription(BOT_DESCRIPTION),
-    );
-    await runIfChanged(
-      'setMyShortDescription',
-      async () => (await bot.api.getMyShortDescription()).short_description,
-      BOT_SHORT_DESCRIPTION,
-      () => bot.api.setMyShortDescription(BOT_SHORT_DESCRIPTION),
-    );
+    await Promise.all([
+      run(
+        'setWebhook',
+        () =>
+          bot.api.setWebhook(urls.webhookUrl, {
+            secret_token: secret,
+            allowed_updates: ['message', 'callback_query'],
+          }),
+        3,
+      ),
+      run('setChatMenuButton', () =>
+        bot.api.setChatMenuButton({
+          menu_button: { type: 'web_app', text: 'LOVEVERSE', web_app: { url: urls.miniAppUrl } },
+        }),
+      ),
+      run('setMyCommands', () =>
+        bot.api.setMyCommands([
+          { command: 'start', description: 'Start LOVEVERSE' },
+          { command: 'browse', description: 'Browse profiles' },
+          { command: 'matches', description: 'My matches' },
+          { command: 'profile', description: 'My profile' },
+          { command: 'settings', description: 'Language settings' },
+          { command: 'help', description: 'Help' },
+        ]),
+      ),
+      runIfChanged(
+        'setMyName',
+        async () => (await bot.api.getMyName()).name,
+        BOT_NAME,
+        () => bot.api.setMyName(BOT_NAME),
+      ),
+      runIfChanged(
+        'setMyDescription',
+        async () => (await bot.api.getMyDescription()).description,
+        BOT_DESCRIPTION,
+        () => bot.api.setMyDescription(BOT_DESCRIPTION),
+      ),
+      runIfChanged(
+        'setMyShortDescription',
+        async () => (await bot.api.getMyShortDescription()).short_description,
+        BOT_SHORT_DESCRIPTION,
+        () => bot.api.setMyShortDescription(BOT_SHORT_DESCRIPTION),
+      ),
+    ]);
     this.lastBotSetup = { at: new Date().toISOString(), results };
     this.webhookInfoCache = null;
     this.logger.log('bot webhook + menu button + commands configured');

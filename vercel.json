@@ -4,7 +4,7 @@
   "framework": null,
   "functions": {
     "api/index.js": {
-      "includeFiles": "{services/api/dist/**,apps/web/out/**,apps/miniapp/dist/**,services/api/prisma/schema.prisma,node_modules/.pnpm/@prisma+client*/node_modules/.prisma/client/*.js,node_modules/.pnpm/@prisma+client*/node_modules/.prisma/client/package.json,node_modules/.pnpm/@prisma+client*/node_modules/.prisma/client/schema.prisma,node_modules/.pnpm/@prisma+client*/node_modules/.prisma/client/libquery_engine-rhel-openssl-3.0.x.so.node}",
+      "includeFiles": "{services/api/dist/**,apps/web/out/**,apps/miniapp/dist/**,services/api/prisma/schema.prisma,node_modules/.pnpm/@prisma+client*/node_modules/.prisma/client/{*.js,package.json,schema.prisma,libquery_engine-rhel*}}",
       "maxDuration": 60
     }
   },
